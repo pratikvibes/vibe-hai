@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "node scripts/migrate.mjs && next build",
     "start": "next start",
     "migrate": "node scripts/migrate.mjs"
   },
@@ -24,5 +24,8 @@
     "@types/react-dom": "^18",
     "dotenv": "^16.4.5",
     "typescript": "^5"
+  },
+  "engines": {
+    "node": ">=18.17"
   }
 }

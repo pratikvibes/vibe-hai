@@ -1,0 +1,38 @@
+import type { ReactNode } from 'react';
+
+const P: Record<string, ReactNode> = {
+  play: <path d="M7 4.5v15l12.5-7.5z" />,
+  pause: <><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></>,
+  next: <><path d="M6 5l10.5 7L6 19z" /><path d="M19 5v14" /></>,
+  prev: <><path d="M18 5L7.5 12 18 19z" /><path d="M5 5v14" /></>,
+  shuffle: <><path d="M3 7h3.5c3 0 4 2 5.5 5s2.5 5 5.5 5H21" /><path d="M3 17h3.5c1.5 0 2.5-.6 3.4-1.7M13.5 8.3C14.4 7.4 15.5 7 17 7h4" /><path d="M18.5 4.5L21 7l-2.5 2.5M18.5 14.5L21 17l-2.5 2.5" /></>,
+  repeat: <><path d="M17 3l3 3-3 3" /><path d="M4 11V9a3 3 0 013-3h13" /><path d="M7 21l-3-3 3-3" /><path d="M20 13v2a3 3 0 01-3 3H4" /></>,
+  heart: <path d="M12 20.5s-8-4.8-8-10.6A4.4 4.4 0 0112 7.3a4.4 4.4 0 018 2.6c0 5.8-8 10.6-8 10.6z" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  queue: <><path d="M4 6h13M4 11h13M4 16h7" /><path d="M16 14.5v6l5-3z" /></>,
+  list: <><path d="M4 6h16M4 12h16M4 18h9" /></>,
+  search: <><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></>,
+  home: <path d="M4 11l8-7 8 7v8.5a.5.5 0 01-.5.5H15v-6H9v6H4.5a.5.5 0 01-.5-.5z" />,
+  lyrics: <path d="M5 7h14M5 12h9M5 17h12" />,
+  stats: <path d="M5 20V11M12 20V4M19 20v-6" />,
+  import: <><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5" /><path d="M5 19.5h14" /></>,
+  more: <><circle cx="5" cy="12" r="1.5" fill="currentColor" /><circle cx="12" cy="12" r="1.5" fill="currentColor" /><circle cx="19" cy="12" r="1.5" fill="currentColor" /></>,
+  x: <path d="M6 6l12 12M18 6L6 18" />,
+  trash: <path d="M4 7h16M10 7V4h4v3M6.5 7l1 13h9l1-13M10 11v6M14 11v6" />,
+  edit: <><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13.5 6.5l4 4" /></>,
+  up: <path d="M6 14l6-6 6 6" />,
+  down: <path d="M6 10l6 6 6-6" />,
+  grip: <><circle cx="9" cy="6" r="1.3" fill="currentColor" /><circle cx="15" cy="6" r="1.3" fill="currentColor" /><circle cx="9" cy="12" r="1.3" fill="currentColor" /><circle cx="15" cy="12" r="1.3" fill="currentColor" /><circle cx="9" cy="18" r="1.3" fill="currentColor" /><circle cx="15" cy="18" r="1.3" fill="currentColor" /></>,
+  logout: <path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9" />,
+  eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>,
+  eyeoff: <path d="M3 3l18 18M10.6 5.2A9.6 9.6 0 0112 5c6.5 0 10 7 10 7a17 17 0 01-3.1 4M6.5 6.7C3.9 8.4 2 12 2 12s3.5 7 10 7c1.6 0 3-.4 4.2-1M9.9 9.9a3 3 0 004.2 4.2" />,
+  image: <><rect x="4" y="5" width="16" height="14" rx="1.5" /><circle cx="9" cy="10" r="1.6" /><path d="M5 17l5-4.5 3.5 3L16 13l4 4" /></>,
+};
+
+export default function Icon({ n, size = 20, solid = false }: { n: string; size?: number; solid?: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill={solid ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {P[n]}
+    </svg>
+  );
+}

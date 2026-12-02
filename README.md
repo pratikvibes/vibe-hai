@@ -1,20 +1,89 @@
 # Vibe Hai
 
-Solo music player: search, queue, likes, playlists (custom covers), synced lyrics, Wrapped-style stats and Spotify playlist import.
-Next.js 14 + Neon Postgres + YouTube IFrame player. Deploys to Vercel.
+A solo music player in black and white. Search any song, build a queue, like songs, make playlists with your own cover, read synced lyrics, see your Wrapped stats, and import Spotify playlists.
 
-## Run
-1. `npm install`
-2. `cp .env.example .env.local` and fill `DATABASE_URL` (Neon) and `AUTH_SECRET`
-3. `npm run migrate`  (creates tables from `schema.sql`)
-4. `npm run dev` -> http://localhost:3000
+Next.js 14 (App Router) + Neon Postgres + the YouTube IFrame player. Deploys to Vercel with no separate server.
 
-## Deploy (Vercel)
-Import the repo, add `DATABASE_URL` and `AUTH_SECRET` as environment variables, deploy. Run `npm run migrate` once locally against the same Neon DB.
+## Environment variables
+
+Two values are needed. Copy `.env.example` to `.env.local` for local work, and add the same two names in Vercel under **Project > Settings > Environment Variables**.
+
+| Name | What it is | Where to get it |
+| --- | --- | --- |
+| `DATABASE_URL` | Neon pooled connection string, ending in `?sslmode=require` | Neon dashboard > Connect |
+| `AUTH_SECRET` | Long random text that signs login cookies | Run `openssl rand -base64 32` |
+
+## Run locally
+
+```bash
+npm install
+cp .env.example .env.local     # then fill in both values
+npm run dev                    # http://localhost:3000
+```
+
+Tables are created for you. `npm run dev` does not touch the database, so run `npm run migrate` once the first time (it is safe to run again).
+
+## Deploy on Vercel
+
+1. Push this repo to GitHub.
+2. Import it in Vercel and add `DATABASE_URL` and `AUTH_SECRET`.
+3. Deploy.
+
+Every build runs `node scripts/migrate.mjs` before `next build`. It reads `schema.sql` and creates any missing table or index, so a brand new Neon database is ready on the first deploy and nothing is overwritten on later ones. If `DATABASE_URL` is missing on Vercel, the build stops with a clear message instead of shipping a broken app.
+
+## Updating the site
+
+```bash
+git add .
+git commit -m "Update Vibe Hai"
+git push
+```
+
+Vercel redeploys on every push.
+
+## Look and feel
+
+- One white theme, black and white only. Photos and covers are shown in greyscale.
+- Display type is Bodoni Moda, interface type is Archivo (both loaded through `next/font`, nothing to install).
+- Desktop: black side rail with the full Vibe Hai logo, content in the middle, turntable player on the right.
+- Phone: black header with the small earbuds icon, bottom tab bar, a mini player that opens the full turntable.
+- Animations respect the "reduce motion" setting.
+
+## Logo and icons
+
+| File | Used for |
+| --- | --- |
+| `public/logo-wordmark.png` | Big "Vibe Hai" cable logo (login, side rail) |
+| `public/logo-mark.png` | Big earphone logo (loading screen, empty states) |
+| `public/logo-icon.png` | Small earbuds icon with transparent background, used everywhere on phones |
+| `app/icon.svg` | Browser tab icon: the text "VB" |
+| `app/apple-icon.png`, `public/icon-192.png`, `public/icon-512.png` | Home screen icons (black background, because phones fill transparent icons anyway) |
+
+To change a logo, replace the file and keep the same name. The big and small versions switch automatically at 900px wide (`components/Logo.tsx`).
 
 ## How it works
-- Search: `youtube-sr` (no API key) in `/api/search`
-- Playback: YouTube IFrame player in the browser; queue is saved to Neon
-- Lyrics: LRCLIB, highlighted by playback time
-- Spotify import: reads the public embed page, then matches songs to YouTube in batches of 5
-- Stats: a song counts after 30 seconds of play
+
+- **Search:** `youtube-sr` in `/api/search`, no API key.
+- **Playback:** the YouTube IFrame player runs in the browser. The queue is saved to Neon so it survives a refresh.
+- **Lyrics:** LRCLIB, highlighted by playback time. Tap a line to jump to it.
+- **Spotify import:** reads the public embed page, then matches each song to YouTube in batches of 5.
+- **Wrapped:** a song counts after 30 seconds of play.
+
+## Keyboard shortcuts
+
+`Space` play or pause, `Shift` + `Right` next, `Shift` + `Left` previous, `L` like the current song. Arrow keys on the waveform seek 5 seconds.
+
+## Folder map
+
+```
+app/            pages, global CSS, icons, API routes (app/api/*)
+components/     App (main screen), Auth, Player, Views, Icon, Logo
+lib/            db connection, auth helpers, YouTube and lyrics helpers
+scripts/        migrate.mjs (runs before every build)
+schema.sql      database tables
+```
+
+## Notes
+
+- Background playback on phones depends on the browser. YouTube may pause when the screen locks.
+- Spotify's public embed shows about the first 100 tracks of a playlist.

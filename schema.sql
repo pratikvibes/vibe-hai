@@ -1,3 +1,4 @@
+-- Vibe Hai schema. Safe to run any number of times.
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, username TEXT UNIQUE NOT NULL,
   password_hash TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT now());
@@ -17,3 +18,6 @@ CREATE TABLE IF NOT EXISTS history (
   id SERIAL PRIMARY KEY, user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   video_id TEXT NOT NULL, title TEXT, artist TEXT, seconds INT DEFAULT 0, played_at TIMESTAMPTZ DEFAULT now());
 CREATE INDEX IF NOT EXISTS history_user_idx ON history(user_id, played_at);
+CREATE INDEX IF NOT EXISTS playlists_user_idx ON playlists(user_id);
+CREATE INDEX IF NOT EXISTS playlist_tracks_list_idx ON playlist_tracks(playlist_id);
+CREATE INDEX IF NOT EXISTS likes_user_idx ON likes(user_id, created_at);

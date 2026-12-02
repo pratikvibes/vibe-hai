@@ -1,9 +1,17 @@
 import './globals.css';
-import { Silkscreen, Space_Mono } from 'next/font/google';
-const pixel = Silkscreen({ weight: ['400', '700'], subsets: ['latin'], variable: '--f-pixel' });
-const mono = Space_Mono({ weight: ['400', '700'], subsets: ['latin'], variable: '--f-mono' });
-export const metadata = { title: 'Vibe Hai', description: 'Your music. Your queue. Your vibe.' };
-export const viewport = { themeColor: '#000000' };
+import type { Metadata, Viewport } from 'next';
+import { Bodoni_Moda, Archivo } from 'next/font/google';
+
+const display = Bodoni_Moda({ subsets: ['latin'], style: ['normal', 'italic'], weight: ['400', '500', '700'], variable: '--f-display', display: 'swap' });
+const sans = Archivo({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--f-sans', display: 'swap' });
+
+export const metadata: Metadata = { title: 'Vibe Hai', description: 'Your music. Your queue. Your vibe.' };
+export const viewport: Viewport = { themeColor: '#000000', width: 'device-width', initialScale: 1, viewportFit: 'cover' };
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return <html lang="en"><body className={`${pixel.variable} ${mono.variable}`}>{children}</body></html>;
+  return (
+    <html lang="en">
+      <body className={`${display.variable} ${sans.variable}`}>{children}</body>
+    </html>
+  );
 }
