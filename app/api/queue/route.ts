@@ -8,7 +8,7 @@ export async function GET() {
 export async function PUT(req: Request) {
   const uid = await getUserId(); if (!uid) return unauth();
   const { items = [], idx = 0 } = await req.json();
-  await sql`INSERT INTO queue(user_id,items,idx) VALUES(${uid},${JSON.stringify(items.slice(0, 300))}::jsonb,${idx})
+  await sql`INSERT INTO queue(user_id,items,idx) VALUES(${uid},${JSON.stringify(items.slice(0, 700))}::jsonb,${idx})
             ON CONFLICT (user_id) DO UPDATE SET items=EXCLUDED.items, idx=EXCLUDED.idx`;
   return json({ ok: true });
 }

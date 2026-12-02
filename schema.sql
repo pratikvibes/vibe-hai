@@ -21,3 +21,5 @@ CREATE INDEX IF NOT EXISTS history_user_idx ON history(user_id, played_at);
 CREATE INDEX IF NOT EXISTS playlists_user_idx ON playlists(user_id);
 CREATE INDEX IF NOT EXISTS playlist_tracks_list_idx ON playlist_tracks(playlist_id);
 CREATE INDEX IF NOT EXISTS likes_user_idx ON likes(user_id, created_at);
+
+ALTER TABLE playlist_tracks ADD COLUMN IF NOT EXISTS added_at TIMESTAMPTZ DEFAULT now();

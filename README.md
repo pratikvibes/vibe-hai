@@ -1,6 +1,6 @@
 # Vibe Hai
 
-A solo music player with a Spotify-style layout, dark by default, in black and white. Search any song, build a queue, like songs, make playlists with your own cover, read synced lyrics, see your Wrapped stats, and import Spotify playlists.
+A solo music player with the Spotify desktop layout, dark by default, strictly black and white. Search any song as you type, get an automatic queue that follows what you play, like songs, make playlists (up to 500 songs each) with your own cover, read time-synced lyrics, see your Wrapped stats, and import Spotify playlists.
 
 Next.js 14 (App Router) + Neon Postgres + the YouTube IFrame player. Deploys to Vercel with no separate server.
 
@@ -43,11 +43,12 @@ Vercel redeploys on every push.
 
 ## Look and feel
 
-- Dark theme by default, black and white brand colours. The accent is one CSS variable: change `--accent` and `--accent-ink` at the top of `app/globals.css` (for example `#1ed760` and `#000` for Spotify green).
-- The cover of the current song is blurred into the background of the whole app, the top of the main panel, the phone mini player and the full-screen player. It cross-fades when the song changes.
-- Desktop: left sidebar (navigation and Your Library with Liked Songs and your playlists), search bar and content in the middle, "Now playing" panel on the right, player bar at the bottom with shuffle, previous, play, next, repeat, seek bar, lyrics, queue, mute and volume.
-- Phone: header with the small earbuds icon, bottom tab bar, a mini player that opens a full-screen player with the big cover.
-- Fonts: Archivo for the interface, Bodoni Moda for the avatar letter (both loaded through `next/font`, nothing to install).
+- Dark theme by default, black and white only. The accent is one CSS variable: change `--accent` and `--accent-ink` at the top of `app/globals.css`.
+- No cover blur anywhere. Panels are flat `#121212` on black, playlist headers use a plain grey gradient.
+- Desktop (same as Spotify): small earbuds logo, Home button and live search bar across the top; **Your Library** on the left; content in the middle; a side panel on the right; the player bar at the bottom.
+- The side panel switches between **Now playing** (cover, lyrics preview, next songs), **Lyrics** and **Queue**. Open them with the icons at the right of the player bar (now playing, lyrics mic, queue). Click the same icon again to close the panel.
+- Phone: header with the small icon and search, bottom tab bar, mini player that opens a full-screen player. Lyrics and Queue are pages there.
+- Fonts: Archivo for the interface, Bodoni Moda for the avatar letter.
 - Animations respect the "reduce motion" setting.
 
 ## Logo and icons
@@ -64,10 +65,12 @@ To change a logo, replace the file and keep the same name. The big and small ver
 
 ## How it works
 
-- **Search:** `youtube-sr` in `/api/search`, no API key.
+- **Live search:** results update about 0.2 s after you stop typing (`/api/search`, `youtube-sr`, no API key). Older answers are dropped so the list never flickers back. Repeated searches are cached for 5 minutes.
+- **Queue and autoplay:** playing from search, Liked Songs or a playlist queues that whole list. When fewer than 6 songs are left, `/api/recommend` loads about 12 more at once, so the full "up next" list is already there when a song ends. Picks come from the current artist, the title, and the artists of your last few songs. Slowed/reverb uploads, compilations, shorts, repeats of the same song and one-artist floods are filtered out (logic adapted from the Listen-Together repo in `lib/autoplay.ts`). In the Queue, "Next in queue" is yours, "Autoplay" is suggested; drag to reorder, **Clear queue** removes only yours.
+- **Lyrics:** LRCLIB, looked up with cleaned title/artist guesses and the song length so the synced version closest to your video is used. Lines highlight 4 times a second, tap a line to jump there, and scrolling by hand pauses auto-scroll for a moment. If a video has an intro and the words run early or late, use the little +/- 0.5 s buttons above the lyrics (remembered per song).
+- **Playlists:** at most **500 songs** each. The limit is checked inside the database insert (also for Spotify import and Add to playlist), so it cannot be passed by double clicks. Each song shows "Date added".
 - **Playback:** the YouTube IFrame player runs in the browser. The queue is saved to Neon so it survives a refresh.
-- **Lyrics:** LRCLIB, highlighted by playback time. Tap a line to jump to it.
-- **Spotify import:** reads the public embed page, then matches each song to YouTube in batches of 5.
+- **Spotify import:** reads the public embed page, then matches each song to YouTube in batches of 5, stopping at 500.
 - **Wrapped:** a song counts after 30 seconds of play.
 
 ## Keyboard shortcuts
@@ -78,8 +81,8 @@ To change a logo, replace the file and keep the same name. The big and small ver
 
 ```
 app/            pages, global CSS, icons, API routes (app/api/*)
-components/     App (main screen), Auth, Player (bar, right panel, phone player), Views, Icon, Logo
-lib/            db connection, auth helpers, YouTube and lyrics helpers
+components/     App (main screen), Auth, Player (bar + phone player), Panels (Now playing, Lyrics, Queue), Views, Icon, Logo
+lib/            db connection, auth helpers, YouTube + lyrics (music.ts), autoplay picker (autoplay.ts)
 scripts/        migrate.mjs (runs before every build)
 schema.sql      database tables
 ```

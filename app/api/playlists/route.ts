@@ -2,7 +2,7 @@ import { sql } from '@/lib/db'; import { getUserId, json, unauth } from '@/lib/a
 export const dynamic = 'force-dynamic';
 export async function GET() {
   const uid = await getUserId(); if (!uid) return unauth();
-  return json({ playlists: await sql`SELECT p.id,p.name,p.cover,(SELECT COUNT(*)::int FROM playlist_tracks t WHERE t.playlist_id=p.id) count FROM playlists p WHERE user_id=${uid} ORDER BY p.id DESC` });
+  return json({ playlists: await sql`SELECT p.id,p.name,p.cover,(SELECT thumb FROM playlist_tracks f WHERE f.playlist_id=p.id ORDER BY f.id LIMIT 1) first_thumb,(SELECT COUNT(*)::int FROM playlist_tracks t WHERE t.playlist_id=p.id) count FROM playlists p WHERE user_id=${uid} ORDER BY p.id DESC` });
 }
 export async function POST(req: Request) {
   const uid = await getUserId(); if (!uid) return unauth();

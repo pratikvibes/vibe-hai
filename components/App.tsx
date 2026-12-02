@@ -2,9 +2,10 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import Icon from './Icon';
 import Logo from './Logo';
-import Player, { NowPanel } from './Player';
-import { Dialog, Lyrics, Editor, Import, Stats } from './Views';
-import { T, api, fmt } from '@/lib/types';
+import Player from './Player';
+import { NowPanel, QueuePanel, LyricsPanel } from './Panels';
+import { Dialog, Editor, Import, Stats, AddSongs } from './Views';
+import { T, Lyr, api, fmt, ago, total, MAX_LIST } from '@/lib/types';
 
 const CATS = ['Classic', '90s', 'New', 'Instrumental', 'Lo-fi', 'Bollywood', 'Acoustic', 'Hip hop'];
 const NAV = [
@@ -12,14 +13,14 @@ const NAV = [
   { k: 'Queue', label: 'Queue', icon: 'queue' },
   { k: 'Liked', label: 'Liked', icon: 'heart' },
   { k: 'Lists', label: 'Library', icon: 'library' },
-  { k: 'Lyrics', label: 'Lyrics', icon: 'lyrics' },
+  { k: 'Lyrics', label: 'Lyrics', icon: 'mic' },
   { k: 'Stats', label: 'Wrapped', icon: 'stats' },
   { k: 'Import', label: 'Import', icon: 'import' },
 ];
 const TABBAR = ['Home', 'Liked', 'Lists', 'Queue'];
-const RAIL = ['Home', 'Queue', 'Lyrics', 'Stats', 'Import'];
 
-type Ctx = 'home' | 'queue' | 'liked' | 'list';
+type Ctx = 'search' | 'queue' | 'liked' | 'list';
+type Panel = 'now' | 'lyrics' | 'queue' | null;
 
 function Empty({ title, body }: { title: string; body: string }) {
   return (
@@ -30,26 +31,35 @@ function Empty({ title, body }: { title: string; body: string }) {
   );
 }
 
+const coverOf = (p: any) => p.cover || p.first_thumb || null;
+
 export default function App({ user, onLogout }: { user: any; onLogout: () => void }) {
   const [tab, setTab] = useState('Home');
-  const [q, setQ] = useState(''); const [results, setResults] = useState<T[]>([]); const [busy, setBusy] = useState(false); const [searched, setSearched] = useState(false);
+  const [q, setQ] = useState(''); const [results, setResults] = useState<T[]>([]); const [busy, setBusy] = useState(false);
   const [queue, setQueue] = useState<T[]>([]); const [idx, setIdx] = useState(0);
   const [playing, setPlaying] = useState(false); const [cur, setCur] = useState(0); const [dur, setDur] = useState(0);
   const [shuffle, setShuffle] = useState(false); const [repeat, setRepeat] = useState(false);
   const [likes, setLikes] = useState<T[]>([]); const [lists, setLists] = useState<any[]>([]); const [open, setOpen] = useState<any>(null);
-  const [pick, setPick] = useState<T | null>(null); const [edit, setEdit] = useState<any>(null); const [del, setDel] = useState<any>(null);
+  const [pick, setPick] = useState<T | null>(null); const [edit, setEdit] = useState<any>(null); const [del, setDel] = useState<any>(null); const [lm, setLm] = useState(false);
   const [menu, setMenu] = useState<{ t: T; i: number; ctx: Ctx } | null>(null); const [more, setMore] = useState(false);
-  const [lyrics, setLyrics] = useState<any>(null); const [stats, setStats] = useState<any>(null); const [range, setRange] = useState('all');
+  const [lyr, setLyr] = useState<Lyr>(null); const [offset, setOffsetState] = useState(0);
+  const [stats, setStats] = useState<any>(null); const [range, setRange] = useState('all');
   const [toast, setToast] = useState(''); const [ready, setReady] = useState(false); const [bump, setBump] = useState(0);
-  const [sheet, setSheet] = useState(false); const [over, setOver] = useState<number | null>(null);
+  const [sheet, setSheet] = useState(false);
   const [vol, setVol] = useState(80); const lastVol = useRef(80); const searchEl = useRef<HTMLInputElement>(null);
+  const [panel, setPanel] = useState<Panel>('now'); const [mob, setMob] = useState(false); const [ctxName, setCtxName] = useState('');
+  const [libQ, setLibQ] = useState(''); const [libS, setLibS] = useState(false); const [libF, setLibF] = useState<'' | 'lists' | 'liked'>('');
+  const [autoBusy, setAutoBusy] = useState(false); const [searched, setSearched] = useState(false);
   const yt = useRef<any>(null), started = useRef(false), loaded = useRef(false), logged = useRef(''), nextRef = useRef<any>(null);
-  const dragFrom = useRef<number | null>(null), toastT = useRef<any>(null), act = useRef<any>({}), stage = useRef<HTMLDivElement>(null);
+  const toastT = useRef<any>(null), act = useRef<any>({}), stage = useRef<HTMLDivElement>(null);
+  const fetching = useRef(false), tried = useRef(''), played = useRef<Set<string>>(new Set()), seq = useRef(0);
+  const qRef = useRef<T[]>([]), iRef = useRef(0);
+  qRef.current = queue; iRef.current = idx;
   const track = queue[idx];
 
-  const say = (m: string) => { setToast(m); clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(''), 2200); };
+  const say = (m: string) => { setToast(m); clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(''), 2400); };
   const liked = (id: string) => likes.some((l) => l.id === id);
-  const go_tab = (k: string) => { setTab(k); setOpen(null); setMore(false); stage.current?.scrollTo({ top: 0 }); };
+  const go_tab = (k: string) => { setTab(k); setOpen(null); setMore(false); if (k !== 'Search') { setQ(''); setSearched(false); } stage.current?.scrollTo({ top: 0 }); };
 
   const loadLists = useCallback(async () => setLists((await api('/api/playlists')).playlists || []), []);
   useEffect(() => {
@@ -57,6 +67,10 @@ export default function App({ user, onLogout }: { user: any; onLogout: () => voi
     loadLists();
     api('/api/queue').then((d) => { setQueue(d.items || []); setIdx(d.idx || 0); loaded.current = true; });
   }, [loadLists]);
+  useEffect(() => {
+    const m = window.matchMedia('(max-width: 899.98px)'); const f = () => setMob(m.matches);
+    f(); m.addEventListener('change', f); return () => m.removeEventListener('change', f);
+  }, []);
 
   // YouTube player
   useEffect(() => {
@@ -75,7 +89,7 @@ export default function App({ user, onLogout }: { user: any; onLogout: () => voi
   }, []);
   useEffect(() => {
     if (!ready || !track) return;
-    logged.current = ''; setCur(0);
+    logged.current = ''; setCur(0); played.current.add(track.id);
     started.current ? yt.current.loadVideoById(track.id) : yt.current.cueVideoById(track.id);
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({ title: track.title, artist: track.artist, artwork: [{ src: track.thumb }] });
@@ -85,6 +99,7 @@ export default function App({ user, onLogout }: { user: any; onLogout: () => voi
       navigator.mediaSession.setActionHandler('previoustrack', () => act.current.prev?.());
     }
   }, [track?.id, ready, bump]); // eslint-disable-line
+  useEffect(() => { document.title = track ? `${track.title} \u2022 ${track.artist}` : 'Vibe Hai'; }, [track?.id]); // eslint-disable-line
   useEffect(() => {
     const t = setInterval(() => {
       if (!yt.current?.getCurrentTime || !track) return;
@@ -93,7 +108,7 @@ export default function App({ user, onLogout }: { user: any; onLogout: () => voi
         logged.current = track.id + bump;
         api('/api/history', 'POST', { id: track.id, title: track.title, artist: track.artist, seconds: Math.round(yt.current.getDuration() || 180) });
       }
-    }, 500);
+    }, 250); // 4 updates a second keeps the lyrics tight
     return () => clearInterval(t);
   }, [track?.id, bump]); // eslint-disable-line
   useEffect(() => { // save queue (debounced)
@@ -101,57 +116,111 @@ export default function App({ user, onLogout }: { user: any; onLogout: () => voi
     const t = setTimeout(() => api('/api/queue', 'PUT', { items: queue, idx }), 800);
     return () => clearTimeout(t);
   }, [queue, idx]);
-  useEffect(() => { // lyrics
-    setLyrics(null); if (!track || tab !== 'Lyrics') return;
-    api(`/api/lyrics?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}`).then(setLyrics);
-  }, [track?.id, tab]); // eslint-disable-line
-  useEffect(() => { if (tab === 'Stats') { setStats(null); api('/api/stats?range=' + range).then(setStats); } }, [tab, range]);
 
+  // lyrics: fetched as soon as a song starts, so the panel preview is ready
+  useEffect(() => {
+    setLyr(null); if (!track) return;
+    let live = true;
+    try { setOffsetState(+(localStorage.getItem('vh_off_' + track.id) || 0)); } catch { setOffsetState(0); }
+    api(`/api/lyrics?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&duration=${Math.round(track.duration || 0)}`)
+      .then((d) => { if (live) setLyr(d?.error ? { lines: null, plain: null } : d); });
+    return () => { live = false; };
+  }, [track?.id]); // eslint-disable-line
+  const setOffset = (v: number) => { setOffsetState(v); if (track) try { localStorage.setItem('vh_off_' + track.id, String(v)); } catch {} };
+
+  useEffect(() => { if (tab === 'Stats') { setStats(null); api('/api/stats?range=' + range).then(setStats); } }, [tab, range]);
   useEffect(() => { try { const v = localStorage.getItem('vh_vol'); if (v !== null) setVol(+v); } catch {} }, []);
   useEffect(() => { try { localStorage.setItem('vh_vol', String(vol)); } catch {} }, [vol]);
   useEffect(() => { if (ready) yt.current?.setVolume?.(vol); }, [vol, ready, track?.id, bump]);
 
+  // live search: results update while you type, stale answers are thrown away
+  useEffect(() => {
+    const text = q.trim();
+    if (!text) { setResults([]); setBusy(false); return; }
+    const my = ++seq.current; setBusy(true);
+    const h = setTimeout(async () => {
+      const d = await api('/api/search?q=' + encodeURIComponent(text));
+      if (my !== seq.current) return;
+      setBusy(false);
+      if (d.error) say(d.error); else setResults(d.tracks || []);
+    }, 200);
+    return () => clearTimeout(h);
+  }, [q]);
+  const typeIn = (v: string) => { setQ(v); if (v.trim()) { setSearched(true); if (tab !== 'Search') { setTab('Search'); setOpen(null); setMore(false); stage.current?.scrollTo({ top: 0 }); } } else { setSearched(false); if (tab === 'Search') setTab('Home'); } };
+
+  // autoplay: keep the whole "up next" list loaded ahead of time, so it is all there when a song ends
+  const fill = useCallback(async (): Promise<number> => {
+    const qq = qRef.current, i = iRef.current;
+    if (fetching.current || !qq.length) return 0;
+    fetching.current = true; setAutoBusy(true);
+    try {
+      const d = await api('/api/recommend', 'POST', {
+        seed: qq[qq.length - 1],
+        recent: qq.slice(Math.max(0, i - 8), i + 1).map((t) => ({ title: t.title, artist: t.artist })),
+        exclude: [...qq.map((t) => t.id), ...Array.from(played.current)],
+      });
+      const have = new Set(qRef.current.map((t) => t.id));
+      const fresh: T[] = (d.tracks || []).filter((t: T) => !have.has(t.id)).map((t: T) => ({ ...t, auto: true }));
+      if (fresh.length) setQueue((c) => [...c, ...fresh.filter((f) => !c.some((x) => x.id === f.id))]);
+      return fresh.length;
+    } catch { return 0; } finally { fetching.current = false; setAutoBusy(false); }
+  }, []);
+  useEffect(() => {
+    if (!loaded.current || !track || repeat) return;
+    if (queue.length - idx - 1 >= 6) return;
+    const key = queue[queue.length - 1]?.id + ':' + queue.length;
+    if (tried.current === key) return;
+    tried.current = key;
+    fill();
+  }, [queue, idx, track?.id, repeat]); // eslint-disable-line
+
   // actions
-  const playNow = (list: T[], i = 0) => { started.current = true; setQueue(list); setIdx(i); setBump((b) => b + 1); };
+  const playNow = (list: T[], i = 0, name = '') => { started.current = true; setQueue(list.map((t) => ({ ...t, auto: false }))); setIdx(i); setCtxName(name); setBump((b) => b + 1); };
   const go = (i: number) => { started.current = true; setIdx(i); setBump((b) => b + 1); };
-  const addQ = (t: T) => { if (!queue.length) return playNow([t]); setQueue([...queue, t]); say('Added to queue'); };
-  const addNext = (t: T) => { if (!queue.length) return playNow([t]); const n = [...queue]; n.splice(idx + 1, 0, t); setQueue(n); say('Plays next'); };
+  const addQ = (t: T) => {
+    if (!queue.length) return playNow([t]);
+    const n = [...queue]; let at = n.length;
+    for (let k = idx + 1; k < n.length; k++) if (n[k].auto) { at = k; break; }
+    n.splice(at, 0, { ...t, auto: false }); setQueue(n); say('Added to queue');
+  };
+  const addNext = (t: T) => { if (!queue.length) return playNow([t]); const n = [...queue]; n.splice(idx + 1, 0, { ...t, auto: false }); setQueue(n); say('Plays next'); };
   const move = (from: number, to: number) => {
     if (to < 0 || to >= queue.length || from === to) return;
-    const n = [...queue]; const [it] = n.splice(from, 1); n.splice(to, 0, it); setQueue(n);
+    const n = [...queue]; const [it] = n.splice(from, 1); n.splice(to, 0, { ...it, auto: false }); setQueue(n);
     setIdx(from === idx ? to : from < idx && to >= idx ? idx - 1 : from > idx && to <= idx ? idx + 1 : idx);
   };
   const removeQ = (i: number) => { const n = queue.filter((_, k) => k !== i); setQueue(n); setIdx(Math.max(0, Math.min(i < idx ? idx - 1 : idx, n.length - 1))); };
+  const clearQ = () => setQueue(queue.filter((t, i) => i <= idx || t.auto));
   const next = async (auto = false) => {
     if (auto && repeat && queue.length === 1) { yt.current.seekTo(0); yt.current.playVideo(); return; }
-    if (shuffle && queue.length > 1) return go(Math.floor(Math.random() * queue.length));
+    if (shuffle && queue.length > 1) { let n = idx; while (n === idx) n = Math.floor(Math.random() * queue.length); return go(n); }
     if (idx + 1 < queue.length) return go(idx + 1);
     if (repeat) return go(0);
-    if (track) { // autoplay: more from the same artist
-      const d = await api('/api/search?q=' + encodeURIComponent(track.artist));
-      const n = (d.tracks || []).find((x: T) => !queue.some((y) => y.id === x.id));
-      if (n) { setQueue((qq) => [...qq, n]); go(queue.length); }
-    }
+    if (track && (await fill()) > 0) go(idx + 1);
   };
   nextRef.current = next;
   const prev = () => (cur > 5 || idx === 0 ? yt.current?.seekTo(0) : go(idx - 1));
   const toggle = () => { if (!track) return; started.current = true; if (playing) yt.current.pauseVideo(); else yt.current.playVideo(); };
   const like = async (t: T) => {
     if (liked(t.id)) { setLikes(likes.filter((l) => l.id !== t.id)); await api('/api/likes?id=' + t.id, 'DELETE'); }
-    else { setLikes([t, ...likes]); await api('/api/likes', 'POST', t); say('Added to Liked'); }
+    else { setLikes([t, ...likes]); await api('/api/likes', 'POST', t); say('Added to Liked Songs'); }
   };
-  const search = async (text = q) => {
-    if (!text.trim()) return; go_tab('Home'); setBusy(true); setSearched(true);
-    const d = await api('/api/search?q=' + encodeURIComponent(text)); setBusy(false);
-    d.error ? say(d.error) : setResults(d.tracks);
+  const addToList = async (id: number) => {
+    const d = await api(`/api/playlists/${id}/tracks`, 'POST', pick); setPick(null);
+    if (d.error) return say(d.error);
+    say('Added to playlist'); loadLists(); if (open?.id === id) openList(id);
   };
-  const addToList = async (id: number) => { await api(`/api/playlists/${id}/tracks`, 'POST', pick); setPick(null); say('Added to playlist'); loadLists(); if (open?.id === id) openList(id); };
   const openList = async (id: number) => setOpen(await api('/api/playlists/' + id));
   const logout = async () => { await api('/api/auth/logout', 'POST'); onLogout(); };
   const mute = () => { if (vol > 0) { lastVol.current = vol; setVol(0); } else setVol(lastVol.current || 80); };
-  const focusSearch = () => { go_tab('Home'); setTimeout(() => searchEl.current?.focus(), 30); };
-  const openFromLib = (id: number) => { setTab('Lists'); setMore(false); stage.current?.scrollTo({ top: 0 }); openList(id); };
+  const focusSearch = () => searchEl.current?.focus();
+  const openFromLib = (id: number) => { setQ(''); setSearched(false); setTab('Lists'); setMore(false); stage.current?.scrollTo({ top: 0 }); openList(id); };
   const seekTo = (s: number) => { if (track) { yt.current?.seekTo(s, true); setCur(s); } };
+  const onPanel = (m: 'now' | 'lyrics' | 'queue') => {
+    if (mob) { if (m === 'now') setSheet(true); else go_tab(m === 'lyrics' ? 'Lyrics' : 'Queue'); return; }
+    setPanel((p) => (p === m ? null : m));
+  };
+  const full = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); };
 
   act.current = { toggle, prev, next, like, track, focusSearch };
   useEffect(() => { // keyboard shortcuts
@@ -170,166 +239,139 @@ export default function App({ user, onLogout }: { user: any; onLogout: () => voi
   }, []);
 
   /* ---------- pieces ---------- */
-  const renderRow = (t: T, i: number, ctx: Ctx, key: any) => {
-    const isCur = ctx === 'queue' ? i === idx && !!track : track?.id === t.id;
-    const play = () => (ctx === 'queue' ? go(i) : ctx === 'home' ? playNow(results, i) : ctx === 'liked' ? playNow(likes, i) : playNow(open.tracks, i));
+  const renderRow = (t: T, i: number, ctx: Ctx, key: any, dated = false) => {
+    const isCur = track?.id === t.id;
+    const play = () => (ctx === 'search' ? playNow(results, i) : ctx === 'liked' ? playNow(likes, i, 'Liked Songs') : playNow(open.tracks, i, open.name));
     return (
-      <div
-        key={key}
-        className={'row' + (ctx === 'queue' ? ' q' : '') + (isCur ? ' cur' : '') + (over === i && ctx === 'queue' ? ' over' : '')}
-        style={{ ['--i' as any]: Math.min(i, 14) }}
-        draggable={ctx === 'queue'}
-        onDragStart={() => { dragFrom.current = i; }}
-        onDragOver={(e) => { if (ctx === 'queue') { e.preventDefault(); setOver(i); } }}
-        onDragLeave={() => setOver(null)}
-        onDrop={() => { if (ctx === 'queue' && dragFrom.current !== null) move(dragFrom.current, i); dragFrom.current = null; setOver(null); }}
-        onDragEnd={() => { dragFrom.current = null; setOver(null); }}
-      >
-        {ctx === 'queue' && <span className="grip" aria-hidden="true"><Icon n="grip" size={16} /></span>}
+      <div key={key} className={'row' + (dated ? ' dated' : '') + (isCur ? ' cur' : '')} style={{ ['--i' as any]: Math.min(i, 14) }}>
         <button className="num" onClick={play} aria-label={`Play ${t.title}`}>
           {isCur && playing ? <span className="eq"><i /><i /><i /></span> : <><span className="n">{i + 1}</span><span className="hov"><Icon n="play" solid size={16} /></span></>}
         </button>
         <div className="tt" onClick={play}>
           <img src={t.thumb} alt="" loading="lazy" />
-          <div className="info">
-            <b>{t.title}</b>
-            <span>{t.artist}</span>
-          </div>
+          <div className="info"><b>{t.title}</b><span>{t.artist}</span></div>
         </div>
-        <button className={'ib lk' + (liked(t.id) ? ' on' : '')} onClick={() => like(t)} aria-label={liked(t.id) ? 'Remove from Liked' : 'Add to Liked'} aria-pressed={liked(t.id)}><Icon n="heart" solid={liked(t.id)} size={18} /></button>
+        {dated && <span className="added">{ago(t.added)}</span>}
+        <button className={'ib lk' + (liked(t.id) ? ' on' : '')} onClick={() => like(t)} aria-label={liked(t.id) ? 'Remove from Liked Songs' : 'Add to Liked Songs'} aria-pressed={liked(t.id)}><Icon n={liked(t.id) ? 'check' : 'plus'} size={18} /></button>
         <span className="dur">{t.duration ? fmt(t.duration) : ''}</span>
         <button className="ib mo" onClick={() => setMenu({ t, i, ctx })} aria-label="More options"><Icon n="more" size={18} /></button>
       </div>
     );
   };
-
-  const head = (isQueue = false) => (
-    <div className={'thead' + (isQueue ? ' q' : '')}>{isQueue && <span />}<span>#</span><span>Title</span><span /><span className="dcol">Time</span><span /></div>
+  const head = (dated = false) => (
+    <div className={'thead' + (dated ? ' dated' : '')}><span>#</span><span>Title</span>{dated && <span>Date added</span>}<span /><span className="dcol"><Icon n="clock" size={16} /></span><span /></div>
   );
 
-  const moreActive = !TABBAR.includes(tab);
   const initial = (user.username || '?')[0].toUpperCase();
   const hr = new Date().getHours();
   const hello = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
   const countOf = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`;
+  const moreActive = !TABBAR.includes(tab);
+  const upNext = queue.map((t, i) => ({ ...t, _i: i })).filter((x) => x._i > idx);
+  const libLists = lists.filter((p) => !libQ.trim() || p.name.toLowerCase().includes(libQ.trim().toLowerCase()));
+  const showLiked = libF !== 'lists' && (!libQ.trim() || 'liked songs'.includes(libQ.trim().toLowerCase()));
+  const dockOn = !mob && !!panel;
 
   return (
-    <div className="app">
-      <div className="backdrop" aria-hidden="true">
-        {track && <i key={track.id} style={{ backgroundImage: `url("${track.thumb}")` }} />}
-      </div>
-
-      {/* desktop sidebar */}
-      <aside className="rail">
-        <div className="panel navcard">
-          <Logo kind="word" reveal />
-          <nav className="nav" aria-label="Main">
-            <button className={tab === 'Home' ? 'on' : ''} onClick={() => go_tab('Home')} aria-current={tab === 'Home' ? 'page' : undefined}><Icon n="home" size={24} solid={tab === 'Home'} />Home</button>
-            <button onClick={focusSearch}><Icon n="search" size={24} />Search</button>
-            {RAIL.filter((k) => k !== 'Home').map((k) => { const n = NAV.find((x) => x.k === k)!; return (
-              <button key={k} className={tab === k ? 'on' : ''} onClick={() => go_tab(k)} aria-current={tab === k ? 'page' : undefined}>
-                <Icon n={n.icon} size={24} />{n.label}
-                {k === 'Queue' && queue.length > 0 && <span className="count">{queue.length}</span>}
-              </button>
-            ); })}
-          </nav>
+    <div className={'app' + (dockOn ? '' : ' nodock')}>
+      {/* top bar: small logo, home, live search, account */}
+      <header className="gtop">
+        <button className="glogo" onClick={() => go_tab('Home')} aria-label="Vibe Hai home"><img src="/logo-icon.png" alt="" /></button>
+        <div className="gmid">
+          <button className={'homebtn' + (tab === 'Home' ? ' on' : '')} onClick={() => go_tab('Home')} aria-label="Home"><Icon n="home" size={24} solid={tab === 'Home'} /></button>
+          <form className="sbox" onSubmit={(e) => { e.preventDefault(); searchEl.current?.blur(); }} role="search">
+            <Icon n="search" size={22} />
+            <input ref={searchEl} placeholder="What do you want to play?" value={q} onChange={(e) => typeIn(e.target.value)} aria-label="Search" enterKeyHint="search" autoComplete="off" spellCheck={false} />
+            {q && <button type="button" className="ib bare" onClick={() => { typeIn(''); searchEl.current?.focus(); }} aria-label="Clear search"><Icon n="x" size={18} /></button>}
+          </form>
         </div>
+        <button className="av" onClick={() => setMore(true)} aria-label="Account and more">{initial}</button>
+      </header>
 
-        <div className="panel lib">
-          <div className="lib-h">
-            <button className={'lib-t' + (tab === 'Lists' && !open ? ' on' : '')} onClick={() => go_tab('Lists')}><Icon n="library" size={24} />Your Library</button>
-            <button className="ib" onClick={() => setEdit({ name: '', cover: null })} aria-label="New playlist"><Icon n="plus" size={20} /></button>
-          </div>
-          <div className="lib-l">
+      {/* library */}
+      <aside className="rail panel">
+        <div className="lib-h">
+          <button className={'lib-t' + (tab === 'Lists' && !open ? ' on' : '')} onClick={() => go_tab('Lists')}><Icon n="library" size={24} />Your Library</button>
+          <button className="ib" onClick={() => setEdit({ name: '', cover: null })} aria-label="New playlist"><Icon n="plus" size={20} /></button>
+        </div>
+        <div className="lib-chips">
+          <button className={'chip' + (libF === 'lists' ? ' on' : '')} onClick={() => setLibF(libF === 'lists' ? '' : 'lists')}>Playlists</button>
+          <button className={'chip' + (libF === 'liked' ? ' on' : '')} onClick={() => setLibF(libF === 'liked' ? '' : 'liked')}>Liked</button>
+        </div>
+        <div className="lib-s">
+          {libS
+            ? <label className="lib-find"><Icon n="search" size={16} /><input autoFocus value={libQ} onChange={(e) => setLibQ(e.target.value)} onBlur={() => { if (!libQ) setLibS(false); }} placeholder="Search in Your Library" aria-label="Search in Your Library" /></label>
+            : <button className="ib" onClick={() => setLibS(true)} aria-label="Search in Your Library"><Icon n="search" size={18} /></button>}
+          <span className="recents">Recents <Icon n="recents" size={16} /></span>
+        </div>
+        <div className="lib-l">
+          {showLiked && (
             <button className={'lib-i' + (tab === 'Liked' ? ' on' : '')} onClick={() => go_tab('Liked')}>
               <span className="cv liked"><Icon n="heart" solid size={20} /></span>
               <div><b>Liked Songs</b><span>Playlist &middot; {countOf(likes.length)}</span></div>
             </button>
-            {lists.map((p) => (
-              <button key={p.id} className={'lib-i' + (tab === 'Lists' && open?.id === p.id ? ' on' : '')} onClick={() => openFromLib(p.id)}>
-                <span className="cv" style={p.cover ? { backgroundImage: `url("${p.cover}")` } : undefined}>{!p.cover && <Icon n="list" size={20} />}</span>
-                <div><b>{p.name}</b><span>Playlist &middot; {countOf(p.count)}</span></div>
-              </button>
-            ))}
-          </div>
+          )}
+          {libF !== 'liked' && libLists.map((p) => (
+            <button key={p.id} className={'lib-i' + (tab === 'Lists' && open?.id === p.id ? ' on' : '')} onClick={() => openFromLib(p.id)}>
+              <span className="cv" style={coverOf(p) ? { backgroundImage: `url("${coverOf(p)}")` } : undefined}>{!coverOf(p) && <Icon n="note" size={20} />}</span>
+              <div><b>{p.name}</b><span>Playlist &middot; {user.username}</span></div>
+            </button>
+          ))}
         </div>
       </aside>
 
-      {/* phone header */}
-      <header className="mhead">
-        <Logo kind="mark" />
-        <button className="av" onClick={() => setMore(true)} aria-label="Account and more">{initial}</button>
-      </header>
-
       <main className="stage panel" ref={stage}>
-        {track && <div className="hero-bg" key={track.id} style={{ backgroundImage: `url("${track.thumb}")` }} aria-hidden="true" />}
-        <div className="topbar">
-          <form className="sbox" onSubmit={(e) => { e.preventDefault(); search(); }} role="search">
-            <Icon n="search" size={22} />
-            <input ref={searchEl} placeholder="What do you want to play?" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" enterKeyHint="search" />
-            {q && <button type="button" className="ib bare" onClick={() => setQ('')} aria-label="Clear search"><Icon n="x" size={18} /></button>}
-          </form>
-          <button className="av" onClick={() => setMore(true)} aria-label="Account and more">{initial}</button>
-        </div>
-
         <div className="view" key={tab + (open ? open.id : '')}>
           {tab === 'Home' && <>
             <h1 className="title">{hello}</h1>
-            <div className="chips">{CATS.map((c) => <button key={c} className="chip" onClick={() => { setQ(c + ' songs'); search(c + ' songs'); }}>{c}</button>)}</div>
-            {busy && <p className="mute pad">Searching...</p>}
+            <div className="chips">{CATS.map((c) => <button key={c} className="chip" onClick={() => { typeIn(c + ' songs'); }}>{c}</button>)}</div>
+            <div className="quick">
+              <button onClick={() => go_tab('Liked')}><span className="cv liked"><Icon n="heart" solid size={22} /></span><b>Liked Songs</b></button>
+              {lists.slice(0, 7).map((p) => (
+                <button key={p.id} onClick={() => openFromLib(p.id)}>
+                  <span className="cv" style={coverOf(p) ? { backgroundImage: `url("${coverOf(p)}")` } : undefined}>{!coverOf(p) && <Icon n="note" size={22} />}</span><b>{p.name}</b>
+                </button>
+              ))}
+            </div>
+            {queue.length > 0 ? (
+              <section>
+                <h2 className="sec">Jump back in</h2>
+                <div className="cards">
+                  {queue.map((t, i) => ({ t, i })).filter((x) => !x.t.auto).slice(0, 10).map(({ t, i }) => (
+                    <button key={t.id + i} className="card" style={{ ['--i' as any]: i }} onClick={() => go(i)}>
+                      <div className="art"><img src={t.thumb} alt="" loading="lazy" /><span className="pb"><Icon n="play" solid size={20} /></span></div>
+                      <b>{t.title}</b><span>{t.artist}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ) : (
+              <Empty title="Start with a song" body="Type in the search bar and songs appear as you type. Whatever you play lines up in your queue." />
+            )}
+          </>}
 
-            {!searched && (<>
-              <div className="quick">
-                <button onClick={() => go_tab('Liked')}><span className="cv liked"><Icon n="heart" solid size={22} /></span><b>Liked Songs</b></button>
-                {lists.slice(0, 7).map((p) => (
-                  <button key={p.id} onClick={() => openFromLib(p.id)}>
-                    <span className="cv" style={p.cover ? { backgroundImage: `url("${p.cover}")` } : undefined}>{!p.cover && <Icon n="list" size={22} />}</span><b>{p.name}</b>
-                  </button>
-                ))}
-              </div>
-              {queue.length > 0 ? (
-                <section>
-                  <h2 className="sec">Jump back in</h2>
-                  <div className="cards">
-                    {queue.slice(0, 10).map((t, i) => (
-                      <button key={t.id + i} className="card" style={{ ['--i' as any]: i }} onClick={() => go(i)}>
-                        <div className="art"><img src={t.thumb} alt="" loading="lazy" /><span className="pb"><Icon n="play" solid size={20} /></span></div>
-                        <b>{t.title}</b><span>{t.artist}</span>
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              ) : (
-                <Empty title="Start with a song" body="Search above or pick a category. Everything you play lands in your queue." />
-              )}
-            </>)}
-
-            {searched && !busy && !results.length && <Empty title="Nothing found" body="Try the song name with the artist, like the way you would say it out loud." />}
-            {searched && results.length > 0 && <>{head()}{results.map((t, i) => renderRow(t, i, 'home', t.id))}</>}
+          {tab === 'Search' && <>
+            <div className="sec-row"><h2 className="sec">Songs</h2>{busy && <span className="mute small">Searching...</span>}</div>
+            {searched && !busy && !results.length && <Empty title={`No results for "${q.trim()}"`} body="Try the song name with the artist, the way you would say it out loud." />}
+            {results.length > 0 && <>{head()}{results.map((t, i) => renderRow(t, i, 'search', t.id))}</>}
           </>}
 
           {tab === 'Queue' && <>
             <h1 className="title">Queue</h1>
-            <div className="bar-actions">
-              <span className="mute">{countOf(queue.length)}. Drag to reorder.</span>
-              {queue.length > 1 && <button className="btn sm" onClick={() => { setQueue(track ? [track] : []); setIdx(0); }}>Clear the rest</button>}
-            </div>
-            {!queue.length && <Empty title="The queue is empty" body="Add songs from search with the menu on any row, or play a playlist." />}
-            {queue.length > 0 && head(true)}
-            {queue.map((t, i) => renderRow(t, i, 'queue', t.id + '-' + i))}
+            <QueuePanel queue={queue} idx={idx} playing={playing} loading={autoBusy} onGo={go} onMove={move} onRemove={removeQ} onClear={clearQ} onMore={(t: T, i: number) => setMenu({ t, i, ctx: 'queue' })} />
           </>}
 
           {tab === 'Liked' && <>
             <div className="hero liked-hero">
               <span className="cv liked big"><Icon n="heart" solid size={72} /></span>
-              <div className="hero-t"><span className="kicker">Playlist</span><h1 className="title">Liked Songs</h1><p className="mute"><b>{user.username}</b> &middot; {countOf(likes.length)}</p></div>
+              <div className="hero-t"><span className="kicker">Playlist</span><h1 className="title">Liked Songs</h1><p className="own"><span className="av sm">{initial}</span><b>{user.username}</b> &middot; {countOf(likes.length)}</p></div>
             </div>
             <div className="action-row">
-              <button className="playbig" disabled={!likes.length} onClick={() => playNow(likes)} aria-label="Play all"><Icon n="play" solid size={26} /></button>
+              <button className="playbig" disabled={!likes.length} onClick={() => playNow(likes, 0, 'Liked Songs')} aria-label="Play all"><Icon n="play" solid size={26} /></button>
+              <button className="ib lg" disabled={!likes.length} onClick={() => { setShuffle(true); playNow(likes, Math.floor(Math.random() * likes.length), 'Liked Songs'); }} aria-label="Shuffle play"><Icon n="shuffle" size={26} /></button>
             </div>
-            {!likes.length && <Empty title="No likes yet" body="Tap the heart on any song and it will wait for you here." />}
-            {likes.length > 0 && head()}
-            {likes.map((t, i) => renderRow(t, i, 'liked', t.id))}
+            {!likes.length && <Empty title="No likes yet" body="Tap + on any song and it will wait for you here." />}
+            {likes.length > 0 && <>{head(true)}{likes.map((t, i) => renderRow(t, i, 'liked', t.id, true))}</>}
           </>}
 
           {tab === 'Lists' && !open && <>
@@ -338,7 +380,7 @@ export default function App({ user, onLogout }: { user: any; onLogout: () => voi
               <span className="mute">{lists.length} {lists.length === 1 ? 'playlist' : 'playlists'}</span>
               <button className="btn solid sm" onClick={() => setEdit({ name: '', cover: null })}><Icon n="plus" size={16} />New playlist</button>
             </div>
-            {!lists.length && <Empty title="Make your first playlist" body="Give it a name and a cover. Drop an image or paste one with Ctrl+V." />}
+            {!lists.length && <Empty title="Make your first playlist" body="Give it a name and a cover. A playlist holds up to 500 songs." />}
             <div className="cards">
               <button className="card" onClick={() => go_tab('Liked')}>
                 <div className="art"><span className="cv liked big"><Icon n="heart" solid size={56} /></span><span className="pb"><Icon n="play" solid size={20} /></span></div>
@@ -346,7 +388,7 @@ export default function App({ user, onLogout }: { user: any; onLogout: () => voi
               </button>
               {lists.map((p, i) => (
                 <button key={p.id} className="card" style={{ ['--i' as any]: Math.min(i, 14) }} onClick={() => openList(p.id)}>
-                  <div className="art"><div className="cv big" style={p.cover ? { backgroundImage: `url("${p.cover}")` } : undefined}>{!p.cover && p.name[0]?.toUpperCase()}</div><span className="pb"><Icon n="play" solid size={20} /></span></div>
+                  <div className="art"><div className="cv big" style={coverOf(p) ? { backgroundImage: `url("${coverOf(p)}")` } : undefined}>{!coverOf(p) && <Icon n="note" size={56} />}</div><span className="pb"><Icon n="play" solid size={20} /></span></div>
                   <b>{p.name}</b><span>{countOf(p.count)}</span>
                 </button>
               ))}
@@ -355,26 +397,33 @@ export default function App({ user, onLogout }: { user: any; onLogout: () => voi
 
           {tab === 'Lists' && open && !open.error && <>
             <button className="back" onClick={() => setOpen(null)}><Icon n="up" size={16} />Your Library</button>
-            <div className="hero" style={open.cover ? { ['--hero' as any]: `url("${open.cover}")` } : undefined}>
-              <div className="cv big" style={open.cover ? { backgroundImage: `url("${open.cover}")` } : undefined}>{!open.cover && open.name[0]?.toUpperCase()}</div>
-              <div className="hero-t"><span className="kicker">Playlist</span><h1 className="title">{open.name}</h1><p className="mute"><b>{user.username}</b> &middot; {countOf(open.tracks.length)}</p></div>
+            <div className="hero">
+              <div className="cv big" style={coverOf(open) || open.tracks[0]?.thumb ? { backgroundImage: `url("${coverOf(open) || open.tracks[0]?.thumb}")` } : undefined}>{!(coverOf(open) || open.tracks[0]?.thumb) && <Icon n="note" size={64} />}</div>
+              <div className="hero-t">
+                <span className="kicker">Private Playlist</span>
+                <h1 className="title">{open.name}</h1>
+                <p className="own"><span className="av sm">{initial}</span><b>{user.username}</b> &middot; {countOf(open.tracks.length)}{open.tracks.length ? `, ${total(open.tracks)}` : ''} &middot; {open.tracks.length}/{MAX_LIST}</p>
+              </div>
             </div>
             <div className="action-row">
-              <button className="playbig" disabled={!open.tracks.length} onClick={() => playNow(open.tracks)} aria-label="Play all"><Icon n="play" solid size={26} /></button>
-              <button className="ib lg" onClick={() => setEdit({ id: open.id, name: open.name, cover: open.cover })} aria-label="Edit playlist"><Icon n="edit" size={22} /></button>
-              <button className="ib lg" onClick={() => setDel(open)} aria-label="Delete playlist"><Icon n="trash" size={22} /></button>
+              <button className="playbig" disabled={!open.tracks.length} onClick={() => playNow(open.tracks, 0, open.name)} aria-label="Play all"><Icon n="play" solid size={26} /></button>
+              <button className="ib lg" disabled={!open.tracks.length} onClick={() => { setShuffle(true); playNow(open.tracks, Math.floor(Math.random() * open.tracks.length), open.name); }} aria-label="Shuffle play"><Icon n="shuffle" size={26} /></button>
+              <button className="ib lg" onClick={() => setLm(true)} aria-label="More options"><Icon n="more" size={26} /></button>
+              <span className="lview">List <Icon n="recents" size={16} /></span>
             </div>
-            {!open.tracks.length && <Empty title="This playlist is empty" body="Open the menu on any song and choose Add to playlist." />}
-            {open.tracks.length > 0 && head()}
-            {open.tracks.map((t: T, i: number) => renderRow(t, i, 'list', t.row))}
+            <div className="pills">
+              <button className="pill" onClick={() => document.getElementById('add-songs')?.scrollIntoView({ behavior: 'smooth' })}><Icon n="plus" size={16} />Add</button>
+              <button className="pill" onClick={() => setEdit({ id: open.id, name: open.name, cover: open.cover })}><Icon n="edit" size={16} />Name &amp; details</button>
+            </div>
+            {open.tracks.length > 0 && <>{head(true)}{open.tracks.map((t: T, i: number) => renderRow(t, i, 'list', t.row, true))}</>}
+            {!open.tracks.length && <p className="mute pad">This playlist is empty. Search below to add songs.</p>}
+            <AddSongs playlistId={open.id} full={open.tracks.length >= MAX_LIST} have={new Set(open.tracks.map((t: T) => t.id))}
+              onAdd={async (t) => { const d = await api(`/api/playlists/${open.id}/tracks`, 'POST', t); if (d.error) return say(d.error); say('Added to playlist'); loadLists(); openList(open.id); }} />
           </>}
 
           {tab === 'Lyrics' && <>
             <h1 className="title">Lyrics</h1>
-            {track && <p className="mute pad">{track.title} &middot; {track.artist}</p>}
-            {!track && <Empty title="Nothing playing" body="Play a song and its lyrics follow along here. Tap a line to jump to it." />}
-            {track && !lyrics && <p className="mute pad">Finding lyrics...</p>}
-            {track && lyrics && <Lyrics data={lyrics} cur={cur} onSeek={seekTo} />}
+            <LyricsPanel track={track} lyr={lyr} cur={cur} offset={offset} setOffset={setOffset} onSeek={seekTo} />
           </>}
 
           {tab === 'Stats' && <>
@@ -393,26 +442,32 @@ export default function App({ user, onLogout }: { user: any; onLogout: () => voi
         </div>
       </main>
 
-      <NowPanel track={track} liked={track ? liked(track.id) : false} queue={queue} idx={idx} onLike={() => track && like(track)} onGo={go} onMore={() => track && setMenu({ t: track, i: idx, ctx: 'home' })} />
+      {dockOn && (
+        <aside className="dock" aria-label={panel === 'queue' ? 'Queue' : panel === 'lyrics' ? 'Lyrics' : 'Now playing'}>
+          {panel === 'now' && <NowPanel track={track} ctx={ctxName} liked={track ? liked(track.id) : false} lyr={lyr} cur={cur} offset={offset} upNext={upNext}
+            onLike={() => track && like(track)} onGo={go} onMore={() => track && setMenu({ t: track, i: idx, ctx: 'search' })} onLyrics={() => setPanel('lyrics')} onQueue={() => setPanel('queue')} onClose={() => setPanel(null)} />}
+          {panel === 'lyrics' && <LyricsPanel track={track} lyr={lyr} cur={cur} offset={offset} setOffset={setOffset} onSeek={seekTo} onClose={() => setPanel(null)} />}
+          {panel === 'queue' && <QueuePanel queue={queue} idx={idx} playing={playing} loading={autoBusy} onGo={go} onMove={move} onRemove={removeQ} onClear={clearQ} onMore={(t: T, i: number) => setMenu({ t, i, ctx: 'queue' })} onClose={() => setPanel(null)} />}
+        </aside>
+      )}
 
       <Player
-        track={track} playing={playing} cur={cur} dur={dur} shuffle={shuffle} repeat={repeat} liked={track ? liked(track.id) : false} vol={vol} tab={tab}
+        track={track} playing={playing} cur={cur} dur={dur} shuffle={shuffle} repeat={repeat} liked={track ? liked(track.id) : false} vol={vol} panel={panel}
         open={sheet} onClose={() => setSheet(false)} onToggle={toggle} onPrev={prev} onNext={() => next()}
         onShuffle={() => setShuffle(!shuffle)} onRepeat={() => setRepeat(!repeat)} onLike={() => track && like(track)}
         onSeek={(f: number) => dur && seekTo(f * dur)} onSeekBy={(s: number) => seekTo(Math.max(0, Math.min(dur, cur + s)))}
-        onVol={setVol} onMute={mute}
+        onVol={setVol} onMute={mute} onPanel={onPanel} onFull={full}
         onLyrics={() => { go_tab('Lyrics'); setSheet(false); }} onQueue={() => { go_tab('Queue'); setSheet(false); }}
-        onMore={() => track && setMenu({ t: track, i: idx, ctx: 'home' })}
+        onMore={() => track && setMenu({ t: track, i: idx, ctx: 'search' })}
       />
 
       {/* phone mini player + tab bar */}
       {track && !sheet && (
         <div className="mini" onClick={() => setSheet(true)} role="button" tabIndex={0} aria-label="Open player" onKeyDown={(e) => { if (e.key === 'Enter') setSheet(true); }}>
-          <span className="mini-bg" style={{ backgroundImage: `url("${track.thumb}")` }} />
           <i className="mini-p" style={{ width: (dur ? (cur / dur) * 100 : 0) + '%' }} />
           <img src={track.thumb} alt="" />
           <div className="info"><b>{track.title}</b><span>{track.artist}</span></div>
-          <button className={'mini-btn mini-like' + (liked(track.id) ? ' on' : '')} onClick={(e) => { e.stopPropagation(); like(track); }} aria-label={liked(track.id) ? 'Remove from Liked' : 'Add to Liked'}><Icon n="heart" solid={liked(track.id)} size={22} /></button>
+          <button className={'mini-btn mini-like' + (liked(track.id) ? ' on' : '')} onClick={(e) => { e.stopPropagation(); like(track); }} aria-label={liked(track.id) ? 'Remove from Liked Songs' : 'Add to Liked Songs'}><Icon n={liked(track.id) ? 'check' : 'plus'} size={22} /></button>
           <button className="mini-btn" onClick={(e) => { e.stopPropagation(); toggle(); }} aria-label={playing ? 'Pause' : 'Play'}><Icon n={playing ? 'pause' : 'play'} solid size={24} /></button>
         </div>
       )}
@@ -433,7 +488,7 @@ export default function App({ user, onLogout }: { user: any; onLogout: () => voi
             <button onClick={() => { addNext(menu.t); setMenu(null); }}><Icon n="next" size={18} />Play next</button>
             <button onClick={() => { addQ(menu.t); setMenu(null); }}><Icon n="queue" size={18} />Add to queue</button>
             <button onClick={() => { setPick(menu.t); setMenu(null); }}><Icon n="plus" size={18} />Add to playlist</button>
-            <button onClick={() => { like(menu.t); setMenu(null); }}><Icon n="heart" solid={liked(menu.t.id)} size={18} />{liked(menu.t.id) ? 'Remove from Liked' : 'Add to Liked'}</button>
+            <button onClick={() => { like(menu.t); setMenu(null); }}><Icon n={liked(menu.t.id) ? 'check' : 'heart'} size={18} />{liked(menu.t.id) ? 'Remove from Liked Songs' : 'Add to Liked Songs'}</button>
             {menu.ctx === 'queue' && <>
               {menu.i > 0 && <button onClick={() => { move(menu.i, menu.i - 1); setMenu(null); }}><Icon n="up" size={18} />Move up</button>}
               {menu.i < queue.length - 1 && <button onClick={() => { move(menu.i, menu.i + 1); setMenu(null); }}><Icon n="down" size={18} />Move down</button>}
@@ -449,12 +504,20 @@ export default function App({ user, onLogout }: { user: any; onLogout: () => voi
         <Dialog onClose={() => setPick(null)} title="Add to playlist">
           <h3 className="dlg-title">Add to playlist</h3>
           <div className="dlg-list">
-            {lists.map((p) => <button key={p.id} onClick={() => addToList(p.id)}><Icon n="list" size={18} />{p.name}<small>{p.count}</small></button>)}
+            {lists.map((p) => <button key={p.id} disabled={p.count >= MAX_LIST} onClick={() => addToList(p.id)}><Icon n="note" size={18} />{p.name}<small>{p.count}/{MAX_LIST}</small></button>)}
           </div>
           {!lists.length && <p className="mute">You have no playlists yet.</p>}
           <div className="dlg-actions">
             <button className="btn" onClick={() => setPick(null)}>Cancel</button>
             <button className="btn solid" onClick={() => { setPick(null); setTab('Lists'); setOpen(null); setEdit({ name: '', cover: null }); }}>New playlist</button>
+          </div>
+        </Dialog>
+      )}
+      {lm && open && (
+        <Dialog onClose={() => setLm(false)} title="Playlist options">
+          <div className="dlg-list">
+            <button onClick={() => { setLm(false); setEdit({ id: open.id, name: open.name, cover: open.cover }); }}><Icon n="edit" size={18} />Edit details</button>
+            <button onClick={() => { setLm(false); setDel(open); }}><Icon n="trash" size={18} />Delete playlist</button>
           </div>
         </Dialog>
       )}
@@ -472,7 +535,7 @@ export default function App({ user, onLogout }: { user: any; onLogout: () => voi
         <Dialog onClose={() => setMore(false)} title="More">
           <div className="dlg-user"><span className="av">{initial}</span><b>{user.username}</b></div>
           <div className="dlg-list">
-            {NAV.filter((n) => !TABBAR.includes(n.k)).map((n) => <button key={n.k} className="m-only" onClick={() => go_tab(n.k)}><Icon n={n.icon} size={18} />{n.label}</button>)}
+            {NAV.filter((n) => !TABBAR.includes(n.k) && (mob || n.k !== 'Lyrics')).map((n) => <button key={n.k} onClick={() => go_tab(n.k)}><Icon n={n.icon} size={18} />{n.label}</button>)}
             <button onClick={logout}><Icon n="logout" size={18} />Log out</button>
           </div>
         </Dialog>

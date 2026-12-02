@@ -1,10 +1,16 @@
-import { sql } from '@/lib/db'; import { getUserId, json, unauth } from '@/lib/auth';
+import { sql } from '@/lib/db'; import { getUserId, json, unauth } from '@/lib/auth'; import { MAX_LIST } from '@/lib/types';
 async function owns(uid: number, id: string) { return (await sql`SELECT 1 FROM playlists WHERE id=${id} AND user_id=${uid}`).length > 0; }
 export async function POST(req: Request, { params }: any) {
   const uid = await getUserId(); if (!uid) return unauth();
   if (!(await owns(uid, params.id))) return json({ error: 'Not found' }, 404);
   const t = await req.json();
-  await sql`INSERT INTO playlist_tracks(playlist_id,video_id,title,artist,thumb,duration) VALUES(${params.id},${t.id},${t.title},${t.artist},${t.thumb},${t.duration || 0})`;
+  if (!t?.id || !t?.title) return json({ error: 'Missing song' }, 400);
+  // the count check and the insert are one statement, so the 500 limit cannot be beaten by a race
+  const r = await sql`INSERT INTO playlist_tracks(playlist_id,video_id,title,artist,thumb,duration)
+    SELECT ${Number(params.id)}::int, ${String(t.id)}::text, ${String(t.title)}::text, ${String(t.artist || '')}::text, ${String(t.thumb || '')}::text, ${Number(t.duration) || 0}::int
+    WHERE (SELECT COUNT(*) FROM playlist_tracks WHERE playlist_id=${Number(params.id)}::int) < ${MAX_LIST}::int
+    RETURNING id`;
+  if (!r.length) return json({ error: `This playlist is full (${MAX_LIST} songs max)` }, 409);
   return json({ ok: true });
 }
 export async function DELETE(req: Request, { params }: any) {

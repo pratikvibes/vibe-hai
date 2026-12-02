@@ -1,6 +1,6 @@
 import { sql } from '@/lib/db'; import { getUserId, json, unauth } from '@/lib/auth';
 export const dynamic = 'force-dynamic';
-const map = (r: any) => ({ id: r.video_id, title: r.title, artist: r.artist, thumb: r.thumb, duration: r.duration });
+const map = (r: any) => ({ id: r.video_id, title: r.title, artist: r.artist, thumb: r.thumb, duration: r.duration, added: r.created_at });
 export async function GET() {
   const uid = await getUserId(); if (!uid) return unauth();
   return json({ tracks: (await sql`SELECT * FROM likes WHERE user_id=${uid} ORDER BY created_at DESC`).map(map) });

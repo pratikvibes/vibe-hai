@@ -45,7 +45,7 @@ function Controls({ playing, shuffle, repeat, onToggle, onPrev, onNext, onShuffl
 
 /* ---------- Bottom player bar (desktop) + full screen player (phone) ---------- */
 export default function Player(p: any) {
-  const { track, playing, cur, dur, liked, vol, open, tab } = p;
+  const { track, playing, cur, dur, liked, vol, open, panel } = p;
   return (
     <>
       <footer className={'pbar' + (playing ? ' on' : '')} aria-label="Player">
@@ -58,7 +58,7 @@ export default function Player(p: any) {
                 <span>{track.artist}</span>
               </div>
               <button className={'ib heart' + (liked ? ' on' : '')} onClick={p.onLike} aria-label={liked ? 'Remove from Liked' : 'Add to Liked'} aria-pressed={liked}>
-                <Icon n="heart" solid={liked} size={18} />
+                <Icon n={liked ? 'check' : 'plus'} size={18} />
               </button>
             </>
           ) : (
@@ -72,8 +72,9 @@ export default function Player(p: any) {
         </div>
 
         <div className="pr">
-          <button className={'ib' + (tab === 'Lyrics' ? ' act' : '')} onClick={p.onLyrics} aria-label="Lyrics"><Icon n="lyrics" size={18} /></button>
-          <button className={'ib' + (tab === 'Queue' ? ' act' : '')} onClick={p.onQueue} aria-label="Queue"><Icon n="queue" size={18} /></button>
+          <button className={'ib' + (panel === 'now' ? ' act' : '')} onClick={() => p.onPanel('now')} aria-label="Now playing view" aria-pressed={panel === 'now'}><Icon n="nowview" size={18} /></button>
+          <button className={'ib' + (panel === 'lyrics' ? ' act' : '')} onClick={() => p.onPanel('lyrics')} aria-label="Lyrics" aria-pressed={panel === 'lyrics'}><Icon n="mic" size={18} /></button>
+          <button className={'ib' + (panel === 'queue' ? ' act' : '')} onClick={() => p.onPanel('queue')} aria-label="Queue" aria-pressed={panel === 'queue'}><Icon n="queue" size={18} /></button>
           <button className="ib" onClick={p.onMute} aria-label={vol === 0 ? 'Unmute' : 'Mute'}><Icon n={vol === 0 ? 'mute' : 'vol'} size={18} /></button>
           <input
             className="vol"
@@ -85,12 +86,12 @@ export default function Player(p: any) {
             onChange={(e) => p.onVol(+e.target.value)}
             aria-label="Volume"
           />
+          <button className="ib" onClick={p.onFull} aria-label="Full screen"><Icon n="full" size={18} /></button>
         </div>
       </footer>
 
       {/* phone: full screen now playing */}
       <section className={'sheet' + (open ? ' open' : '') + (playing ? ' on' : '')} aria-label="Now playing">
-        {track && <div className="sheet-bg" key={track.id} style={{ backgroundImage: `url("${track.thumb}")` }} />}
         <div className="sheet-in">
           <div className="sheet-top">
             <button className="ib" onClick={p.onClose} aria-label="Close player"><Icon n="down" size={26} /></button>
@@ -123,42 +124,3 @@ export default function Player(p: any) {
   );
 }
 
-/* ---------- Right panel: now playing (desktop) ---------- */
-export function NowPanel({ track, liked, queue, idx, onLike, onGo, onMore }: any) {
-  const upNext = queue.slice(idx + 1, idx + 5);
-  return (
-    <aside className="dock" aria-label="Now playing">
-      <div className="dock-h"><h3>Now playing</h3>{track && <button className="ib" onClick={onMore} aria-label="Song options"><Icon n="more" size={18} /></button>}</div>
-      {track ? (
-        <>
-          <img className="dock-cover" key={track.id} src={track.thumb} alt="" />
-          <div className="meta">
-            <div>
-              <h2 title={track.title}>{track.title}</h2>
-              <p>{track.artist}</p>
-            </div>
-            <button className={'ib heart' + (liked ? ' on' : '')} onClick={onLike} aria-label={liked ? 'Remove from Liked' : 'Add to Liked'} aria-pressed={liked}>
-              <Icon n="heart" solid={liked} size={22} />
-            </button>
-          </div>
-          {upNext.length > 0 && (
-            <div className="next-card">
-              <h4>Next in queue</h4>
-              {upNext.map((t: any, i: number) => (
-                <button key={t.id + i} className="mini-row" onClick={() => onGo(idx + 1 + i)}>
-                  <img src={t.thumb} alt="" />
-                  <div><b>{t.title}</b><span>{t.artist}</span></div>
-                </button>
-              ))}
-            </div>
-          )}
-        </>
-      ) : (
-        <div className="dock-empty">
-          <img src="/logo-icon.png" alt="" />
-          <p>Play a song and its cover shows up here.</p>
-        </div>
-      )}
-    </aside>
-  );
-}

@@ -1,7 +1,7 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Icon from './Icon';
-import { api } from '@/lib/types';
+import { api, MAX_LIST, type T } from '@/lib/types';
 
 /* ---------- Dialog (centered on desktop, bottom sheet on phones) ---------- */
 export function Dialog({ onClose, title, children }: any) {
@@ -15,35 +15,6 @@ export function Dialog({ onClose, title, children }: any) {
       <div className="dialog" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => e.stopPropagation()}>
         {children}
       </div>
-    </div>
-  );
-}
-
-/* ---------- Lyrics ---------- */
-export function Lyrics({ data, cur, onSeek }: any) {
-  const box = useRef<HTMLDivElement>(null);
-  const lines = useMemo(() => {
-    if (!data?.synced) return [];
-    return data.synced
-      .split('\n')
-      .map((l: string) => { const m = l.match(/\[(\d+):(\d+(?:\.\d+)?)\](.*)/); return m ? { t: +m[1] * 60 + +m[2], s: m[3].trim() } : null; })
-      .filter(Boolean);
-  }, [data]);
-  let a = -1;
-  lines.forEach((l: any, i: number) => { if (l.t <= cur) a = i; });
-
-  useEffect(() => {
-    const el = box.current?.querySelector('[data-a="1"]') as HTMLElement | null;
-    if (el && box.current) box.current.scrollTo({ top: el.offsetTop - box.current.clientHeight / 2 + el.clientHeight / 2, behavior: 'smooth' });
-  }, [a]);
-
-  if (!data.synced && !data.plain) return <p className="mute">No lyrics found for this song.</p>;
-  if (!data.synced) return <div className="lyr plain"><p>{data.plain}</p></div>;
-  return (
-    <div className="lyr" ref={box}>
-      {lines.map((l: any, i: number) => (
-        <button key={i} data-a={i === a ? 1 : 0} className={i === a ? 'a' : i < a ? 'p' : ''} onClick={() => onSeek(l.t)}>{l.s || '\u266a'}</button>
-      ))}
     </div>
   );
 }
@@ -111,13 +82,17 @@ export function Import({ lists, say, reload }: any) {
     setBusy(true); setMiss([]); setP(null);
     const d = await api('/api/import/spotify', 'POST', { url });
     if (d.error) { setBusy(false); return say(d.error); }
+    const room = target === 'new' ? MAX_LIST : Math.max(0, MAX_LIST - (lists.find((l: any) => l.id === +target)?.count || 0));
+    const tracks = d.tracks.slice(0, room);
+    const m: string[] = d.tracks.length > room ? [`${d.tracks.length - room} songs skipped: a playlist holds ${MAX_LIST} songs at most`] : [];
+    if (!tracks.length) { setBusy(false); return say(`That playlist is already full (${MAX_LIST} songs)`); }
     const id = target === 'new' ? (await api('/api/playlists', 'POST', { name: d.name })).id : +target;
-    const m: string[] = [];
-    setP({ done: 0, total: d.tracks.length });
-    for (let i = 0; i < d.tracks.length; i += 5) {
-      const r = await api('/api/import/match', 'POST', { playlistId: id, tracks: d.tracks.slice(i, i + 5) });
+    setP({ done: 0, total: tracks.length });
+    for (let i = 0; i < tracks.length; i += 5) {
+      const r = await api('/api/import/match', 'POST', { playlistId: id, tracks: tracks.slice(i, i + 5) });
       m.push(...(r.missed || []));
-      setP({ done: Math.min(i + 5, d.tracks.length), total: d.tracks.length });
+      setP({ done: Math.min(i + 5, tracks.length), total: tracks.length });
+      if (r.full) break;
     }
     setMiss(m); setBusy(false); reload(); say('Import finished');
   }
@@ -134,7 +109,7 @@ export function Import({ lists, say, reload }: any) {
         <span>Save songs to</span>
         <select value={target} onChange={(e) => setTarget(e.target.value)}>
           <option value="new">A new playlist</option>
-          {lists.map((l: any) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          {lists.map((l: any) => <option key={l.id} value={l.id} disabled={l.count >= MAX_LIST}>{l.name} ({l.count}/{MAX_LIST})</option>)}
         </select>
       </label>
       <button className="btn solid" disabled={busy || !url.trim()} onClick={run}>{busy ? 'Importing' : 'Import playlist'}</button>
@@ -210,5 +185,33 @@ export function Stats({ stats }: any) {
         </div>
       </div>
     </div>
+  );
+}
+
+
+/* ---------- "Let's find something for your playlist" (live search + Add) ---------- */
+export function AddSongs({ playlistId, full, have, onAdd }: { playlistId: number; full: boolean; have: Set<string>; onAdd: (t: T) => Promise<void> }) {
+  const [q, setQ] = useState(''); const [res, setRes] = useState<T[]>([]); const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const text = q.trim();
+    if (!text) { setRes([]); setBusy(false); return; }
+    let live = true; setBusy(true);
+    const h = setTimeout(async () => { const d = await api('/api/search?q=' + encodeURIComponent(text)); if (live) { setBusy(false); setRes(d.tracks || []); } }, 250);
+    return () => { live = false; clearTimeout(h); };
+  }, [q, playlistId]);
+  return (
+    <section className="addsongs" id="add-songs">
+      <h2 className="sec">Let&apos;s find something for your playlist</h2>
+      <label className="sbox slim"><Icon n="search" size={20} /><input placeholder="Search for songs" value={q} onChange={(e) => setQ(e.target.value)} disabled={full} aria-label="Search songs to add" />{q && <button type="button" className="ib bare" onClick={() => setQ('')} aria-label="Clear"><Icon n="x" size={16} /></button>}</label>
+      {full && <p className="mute pad">This playlist is full ({MAX_LIST} songs max).</p>}
+      {busy && !res.length && <p className="mute pad">Searching...</p>}
+      {res.map((t) => (
+        <div className="arow" key={t.id}>
+          <img src={t.thumb} alt="" loading="lazy" />
+          <div className="info"><b>{t.title}</b><span>{t.artist}</span></div>
+          <button className="btn sm" disabled={full || have.has(t.id)} onClick={() => onAdd(t)}>{have.has(t.id) ? 'Added' : 'Add'}</button>
+        </div>
+      ))}
+    </section>
   );
 }
