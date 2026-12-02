@@ -29,12 +29,13 @@ export default function Auth({ onAuth }: { onAuth: (u: any) => void }) {
 
   return (
     <main className="auth">
-      <section className="auth-art">
-        <Logo kind="word" reveal />
-        <p className="tagline">Your music.<br />Your queue.<br />Your vibe.</p>
-      </section>
+      <div className="auth-glow" aria-hidden="true" />
+      <section className="auth-card">
+        <div className="auth-art">
+          <Logo kind="word" reveal />
+          <p className="tagline">Your music. Your queue. Your vibe.</p>
+        </div>
 
-      <section className="auth-form">
         <form onSubmit={submit} noValidate={false}>
           <h1>{mode === 'login' ? 'Welcome back' : 'Create your account'}</h1>
 

@@ -26,6 +26,9 @@ const P: Record<string, ReactNode> = {
   logout: <path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9" />,
   eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>,
   eyeoff: <path d="M3 3l18 18M10.6 5.2A9.6 9.6 0 0112 5c6.5 0 10 7 10 7a17 17 0 01-3.1 4M6.5 6.7C3.9 8.4 2 12 2 12s3.5 7 10 7c1.6 0 3-.4 4.2-1M9.9 9.9a3 3 0 004.2 4.2" />,
+  vol: <><path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z" /><path d="M15.5 9a4 4 0 010 6M18 6.5a8 8 0 010 11" /></>,
+  mute: <><path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z" /><path d="M16 9.5l5 5M21 9.5l-5 5" /></>,
+  library: <path d="M5 4v16M10 4v16M14.5 5.5l4.5 14.5" />,
   image: <><rect x="4" y="5" width="16" height="14" rx="1.5" /><circle cx="9" cy="10" r="1.6" /><path d="M5 17l5-4.5 3.5 3L16 13l4 4" /></>,
 };
 
