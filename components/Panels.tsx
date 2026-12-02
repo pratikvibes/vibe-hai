@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from './Icon';
+import CdPlayer from './CdPlayer';
 import type { Line, Lyr, T } from '@/lib/types';
 
 /* index of the line being sung at time t (binary search) */
@@ -36,13 +37,13 @@ export function LyricLines({ lyr, cur, offset, onSeek }: { lyr: Lyr; cur: number
 }
 
 /* ---------- right panel: Now playing (cover, title, big live lyrics) ---------- */
-export function NowPanel({ track, ctx, liked, lyr, cur, offset, onLike, onMore, onLyrics, onSeek, onClose }: any) {
+export function NowPanel({ track, ctx, liked, lyr, cur, dur, no, playing, offset, onLike, onMore, onLyrics, onSeek, onClose, onToggle, onPrev, onNext }: any) {
   return (
     <>
       <div className="dock-h"><h3>{ctx || 'Now playing'}</h3><button className="ib" onClick={onClose} aria-label="Close panel"><Icon n="x" size={18} /></button></div>
       {track ? (
         <div className="dock-b">
-          <img className="dock-cover" key={track.id} src={track.thumb} alt="" />
+          <CdPlayer track={track} playing={playing} cur={cur} dur={dur} no={no} onToggle={onToggle} onPrev={onPrev} onNext={onNext} />
           <div className="meta">
             <div><h2 title={track.title}>{track.title}</h2><p>{track.artist}</p></div>
             <button className={'ib heart' + (liked ? ' on' : '')} onClick={onLike} aria-label={liked ? 'Remove from Liked' : 'Add to Liked'} aria-pressed={liked}><Icon n={liked ? 'check' : 'plus'} size={24} /></button>
@@ -123,7 +124,7 @@ export function QueuePanel({ queue, idx, playing, loading, ctxName, onGo, onMove
           {mine.map(row)}
         </>)}
         {auto.length > 0 && (<>
-          <h4 className="qh">Next from: Autoplay<span> &middot; based on what you play</span></h4>
+          <h4 className="qh">Next from: Autoplay<span> &middot; picked from your taste</span></h4>
           {auto.map(row)}
         </>)}
         {!cur && <div className="dock-empty"><img src="/logo-icon.png" alt="" /><p>Your queue is empty. Search for a song or play a playlist.</p></div>}

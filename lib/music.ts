@@ -106,6 +106,36 @@ export async function searchYT(q: string, limit = 15): Promise<Track[]> {
   return v;
 }
 
+/** YouTube's own "Mix" (radio) for one video: songs people play after it. Best source for "more like this". */
+export async function mixYT(videoId: string, limit = 25): Promise<Track[]> {
+  const key = `mix:${videoId}`;
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.v;
+  const j: any = await withTimeout(async (signal) => {
+    const r = await fetch('https://www.youtube.com/youtubei/v1/next?prettyPrint=false', {
+      method: 'POST', signal, headers: { ...HEAD, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ context: { client: { clientName: 'WEB', clientVersion: '2.20240612.01.00', hl: 'en', gl: 'IN' } }, videoId, playlistId: 'RD' + videoId }),
+    });
+    if (!r.ok) throw new Error('mix ' + r.status);
+    return r.json();
+  }, 7000);
+  const items: any[] = j?.contents?.twoColumnWatchNextResults?.playlist?.playlist?.contents || [];
+  const out: Track[] = [];
+  for (const it of items) {
+    const v = it?.playlistPanelVideoRenderer; if (!v?.videoId || v.videoId === videoId) continue;
+    out.push({
+      id: v.videoId, title: v.title?.simpleText || (v.title?.runs || []).map((r: any) => r.text).join('') || '',
+      artist: v.longBylineText?.runs?.[0]?.text || v.shortBylineText?.runs?.[0]?.text || '',
+      thumb: thumbOf(v.videoId), duration: secs(v.lengthText?.simpleText),
+    });
+    if (out.length >= limit) break;
+  }
+  if (!out.length) throw new Error('mix empty');
+  if (cache.size > 300) cache.clear();
+  cache.set(key, { at: Date.now(), v: out });
+  return out;
+}
+
 /* ---------------- title cleaning (ideas from the Listen-Together repo) ---------------- */
 const NOISE = /\b(official\s+music\s+video|official\s+lyric\s+video|official\s+video|official\s+audio|lyric\s+video|lyrics?\s+video|with\s+lyrics|full\s+video\s+song|full\s+audio\s+song|full\s+song|music\s+video|audio\s+only|visuali[sz]er|lyrics?|official|audio|video|4k|uhd|hd|hq|mv)\b/gi;
 const PAREN_NOISE = /from\b|official|video|audio|music|lyrics?|visuali[sz]er|hd|hq|4k|m\/?v|remaster|explicit|single|full|song|track|ost|soundtrack|vevo|topic|ft\.?|feat\.?|prod\.?|19\d\d|20\d\d/i;

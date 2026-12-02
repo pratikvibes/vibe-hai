@@ -6,6 +6,7 @@ import Player from './Player';
 import { NowPanel, QueuePanel, LyricsPanel } from './Panels';
 import { Dialog, Editor, Import, Stats, AddSongs } from './Views';
 import Settings from './Settings';
+import { createKeepAlive } from '@/lib/keepalive';
 import { T, Lyr, api, fmt, ago, total, totalSecs, MAX_LIST } from '@/lib/types';
 
 const CATS = ['Classic', '90s', 'New', 'Instrumental', 'Lo-fi', 'Bollywood', 'Acoustic', 'Hip hop'];
@@ -60,6 +61,7 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
   const toastT = useRef<any>(null), act = useRef<any>({}), stage = useRef<HTMLDivElement>(null);
   const fetching = useRef(false), tried = useRef(''), played = useRef<Set<string>>(new Set()), seq = useRef(0);
   const qRef = useRef<T[]>([]), iRef = useRef(0);
+  const want = useRef(false), keep = useRef<ReturnType<typeof createKeepAlive> | null>(null); // want = the person wants music playing
   qRef.current = queue; iRef.current = idx; curRef.current = cur; playRef.current = playing; idxRef.current = idx;
   const track = queue[idx];
 
@@ -86,15 +88,32 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
     f(); m.addEventListener('change', f); return () => m.removeEventListener('change', f);
   }, []);
 
+  // music keeps playing when you switch browser tabs
+  useEffect(() => {
+    keep.current = createKeepAlive(() => { want.current = false; yt.current?.pauseVideo?.(); }); // headset unplugged etc.
+    const back = () => setTimeout(() => { if (want.current && yt.current?.getPlayerState?.() === 2) yt.current.playVideo(); }, 250);
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, []);
+
   // YouTube player
   useEffect(() => {
     const w: any = window;
     const init = () => {
       yt.current = new w.YT.Player('yt', {
-        height: '90', width: '160', playerVars: { playsinline: 1, controls: 0, rel: 0 },
+        height: '200', width: '200', playerVars: { playsinline: 1, controls: 0, rel: 0, origin: window.location.origin },
         events: {
           onReady: () => setReady(true),
-          onStateChange: (e: any) => { if (e.data === 1) setPlaying(true); if (e.data === 2) setPlaying(false); if (e.data === 0) nextRef.current?.(true); },
+          onStateChange: (e: any) => {
+            if (e.data === 1) { want.current = true; setPlaying(true); keep.current?.start(); }
+            if (e.data === 2) {
+              setPlaying(false);
+              if (!want.current) keep.current?.stop();
+              // the browser paused the video by itself while the tab was hidden: carry on (unless the person paused it)
+              else if (document.visibilityState === 'hidden') setTimeout(() => { if (want.current && yt.current?.getPlayerState?.() === 2) yt.current.playVideo(); }, 200);
+            }
+            if (e.data === 0) { want.current = false; keep.current?.stop(); nextRef.current?.(true); }
+          },
         },
       });
     };
@@ -120,8 +139,8 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
     } else started.current ? yt.current.loadVideoById(track.id) : yt.current.cueVideoById(track.id);
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({ title: track.title, artist: track.artist, artwork: [{ src: track.thumb }] });
-      navigator.mediaSession.setActionHandler('play', () => yt.current.playVideo());
-      navigator.mediaSession.setActionHandler('pause', () => yt.current.pauseVideo());
+      navigator.mediaSession.setActionHandler('play', () => { want.current = true; yt.current.playVideo(); });
+      navigator.mediaSession.setActionHandler('pause', () => { want.current = false; yt.current.pauseVideo(); });
       navigator.mediaSession.setActionHandler('nexttrack', () => nextRef.current?.());
       navigator.mediaSession.setActionHandler('previoustrack', () => act.current.prev?.());
     }
@@ -223,9 +242,8 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
   const dropItems: Recent[] = q.trim() ? [{ k: 'q', q: q.trim() }, ...sugg.map((t) => ({ k: 't' as const, t }))] : recents;
   const pickItem = (it: Recent) => {
     if (it.k === 'q') return submit(it.q);
-    const list = q.trim() ? sugg : [it.t]; const i = Math.max(0, list.findIndex((x) => x.id === it.t.id));
     addRecent(it); setFocus(false); searchEl.current?.blur();
-    playNow(list, i, q.trim() ? `Search "${q.trim()}"` : 'Search');
+    playNow([it.t], 0, q.trim() ? `Search "${q.trim()}"` : 'Search'); // only this song: the rest of the queue comes from your taste
   };
   const onSearchKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') { setFocus(false); searchEl.current?.blur(); }
@@ -241,7 +259,7 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
     fetching.current = true; setAutoBusy(true);
     try {
       const d = await api('/api/recommend', 'POST', {
-        seed: qq[qq.length - 1],
+        seed: qq[Math.min(i, qq.length - 1)], // what is playing now; the server adds your taste on top
         recent: qq.slice(Math.max(0, i - 8), i + 1).map((t) => ({ title: t.title, artist: t.artist })),
         exclude: [...qq.map((t) => t.id), ...Array.from(played.current)],
       });
@@ -266,8 +284,8 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
   };
 
   // actions
-  const playNow = (list: T[], i = 0, name = '') => { started.current = true; setQueue(list.map((t) => ({ ...t, auto: false }))); setIdx(i); setCtxName(name); setBump((b) => b + 1); };
-  const go = (i: number) => { started.current = true; setIdx(i); setBump((b) => b + 1); };
+  const playNow = (list: T[], i = 0, name = '') => { started.current = true; want.current = true; tried.current = ''; setQueue(list.map((t) => ({ ...t, auto: false }))); setIdx(i); setCtxName(name); setBump((b) => b + 1); };
+  const go = (i: number) => { started.current = true; want.current = true; setIdx(i); setBump((b) => b + 1); };
   const addQ = (t: T) => {
     if (!queue.length) return playNow([t]);
     const n = [...queue]; let at = n.length;
@@ -291,7 +309,7 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
   };
   nextRef.current = next;
   const prev = () => (cur > 5 || idx === 0 ? yt.current?.seekTo(0) : go(idx - 1));
-  const toggle = () => { if (!track) return; started.current = true; if (playing) yt.current.pauseVideo(); else yt.current.playVideo(); };
+  const toggle = () => { if (!track) return; started.current = true; if (playing) { want.current = false; yt.current.pauseVideo(); } else { want.current = true; yt.current.playVideo(); } };
   const like = async (t: T) => {
     if (liked(t.id)) { setLikes(likes.filter((l) => l.id !== t.id)); await api('/api/likes?id=' + t.id, 'DELETE'); }
     else { setLikes([t, ...likes]); await api('/api/likes', 'POST', t); say('Added to Liked Songs'); }
@@ -333,7 +351,7 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
   /* ---------- pieces ---------- */
   const renderRow = (t: T, i: number, ctx: Ctx, key: any, dated = false) => {
     const isCur = track?.id === t.id;
-    const play = () => (ctx === 'search' ? playNow(results, i, pq.trim() ? `Search "${pq.trim()}"` : 'Search') : ctx === 'liked' ? playNow(likes, i, 'Liked Songs') : playNow(open.tracks, i, open.name));
+    const play = () => (ctx === 'search' ? playNow([t], 0, pq.trim() ? `Search "${pq.trim()}"` : 'Search') : ctx === 'liked' ? playNow(likes, i, 'Liked Songs') : playNow(open.tracks, i, open.name));
     return (
       <div key={key} className={'row' + (dated ? ' dated' : '') + (isCur ? ' cur' : '')} style={{ ['--i' as any]: Math.min(i, 14) }}>
         <button className="num" onClick={play} aria-label={`Play ${t.title}`}>
@@ -457,7 +475,7 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
                 </div>
               </section>
             ) : (
-              <Empty title="Start with a song" body="Type in the search bar and songs appear as you type. Whatever you play lines up in your queue." />
+              <Empty title="Start with a song" body="Type in the search bar and songs appear as you type. Play one song and the queue fills itself with songs you will like." />
             )}
           </>}
 
@@ -560,7 +578,8 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
 
       {dockOn && (
         <aside className="dock" aria-label={panel === 'queue' ? 'Queue' : panel === 'lyrics' ? 'Lyrics' : 'Now playing'}>
-          {panel === 'now' && <NowPanel track={track} ctx={ctxName} liked={track ? liked(track.id) : false} lyr={lyr} cur={cur} offset={offset} onSeek={seekTo}
+          {panel === 'now' && <NowPanel track={track} ctx={ctxName} liked={track ? liked(track.id) : false} lyr={lyr} cur={cur} dur={dur} no={idx + 1} playing={playing} offset={offset} onSeek={seekTo}
+            onToggle={toggle} onPrev={prev} onNext={() => next()}
             onLike={() => track && like(track)} onMore={() => track && setMenu({ t: track, i: idx, ctx: 'search' })} onLyrics={() => setPanel('lyrics')} onClose={() => setPanel(null)} />}
           {panel === 'lyrics' && <LyricsPanel track={track} lyr={lyr} cur={cur} offset={offset} setOffset={setOffset} onSeek={seekTo} onClose={() => setPanel(null)} />}
           {panel === 'queue' && <QueuePanel queue={queue} idx={idx} playing={playing} loading={autoBusy} ctxName={ctxName} onGo={go} onMove={move} onRemove={removeQ} onClear={clearQ} onMore={(t: T, i: number) => setMenu({ t, i, ctx: 'queue' })} onClose={() => setPanel(null)} />}
@@ -568,7 +587,7 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
       )}
 
       <Player
-        track={track} playing={playing} cur={cur} dur={dur} shuffle={shuffle} repeat={repeat} liked={track ? liked(track.id) : false} vol={vol} panel={panel}
+        track={track} no={idx + 1} playing={playing} cur={cur} dur={dur} shuffle={shuffle} repeat={repeat} liked={track ? liked(track.id) : false} vol={vol} panel={panel}
         open={sheet} onClose={() => setSheet(false)} onToggle={toggle} onPrev={prev} onNext={() => next()}
         onShuffle={() => setShuffle(!shuffle)} onRepeat={() => setRepeat(!repeat)} onLike={() => track && like(track)}
         onSeek={(f: number) => dur && seekTo(f * dur)} onSeekBy={(s: number) => seekTo(Math.max(0, Math.min(dur, cur + s)))}
@@ -579,9 +598,9 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
 
       {/* phone mini player + tab bar */}
       {track && !sheet && (
-        <div className="mini" onClick={() => setSheet(true)} role="button" tabIndex={0} aria-label="Open player" onKeyDown={(e) => { if (e.key === 'Enter') setSheet(true); }}>
+        <div className={'mini' + (playing ? ' on' : '')} onClick={() => setSheet(true)} role="button" tabIndex={0} aria-label="Open player" onKeyDown={(e) => { if (e.key === 'Enter') setSheet(true); }}>
           <i className="mini-p" style={{ width: (dur ? (cur / dur) * 100 : 0) + '%' }} />
-          <img src={track.thumb} alt="" />
+          <span className="mini-art"><img className="mini-disc" src={track.thumb} alt="" /><i className="mini-hub" /></span>
           <div className="info"><b>{track.title}</b><span>{track.artist}</span></div>
           <button className={'mini-btn mini-like' + (liked(track.id) ? ' on' : '')} onClick={(e) => { e.stopPropagation(); like(track); }} aria-label={liked(track.id) ? 'Remove from Liked Songs' : 'Add to Liked Songs'}><Icon n={liked(track.id) ? 'check' : 'plus'} size={22} /></button>
           <button className="mini-btn" onClick={(e) => { e.stopPropagation(); toggle(); }} aria-label={playing ? 'Pause' : 'Play'}><Icon n={playing ? 'pause' : 'play'} solid size={24} /></button>

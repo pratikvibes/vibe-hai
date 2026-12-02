@@ -1,5 +1,6 @@
 'use client';
 import Icon from './Icon';
+import CdPlayer from './CdPlayer';
 import { fmt } from '@/lib/types';
 
 /* ---------- Seek bar (thin Spotify-style slider) ---------- */
@@ -101,7 +102,7 @@ export default function Player(p: any) {
             <button className="ib" onClick={p.onMore} aria-label="Song options"><Icon n="more" size={22} /></button>
           </div>
           <div className="cover-wrap">
-            {track ? <img className="cover" key={track.id} src={track.thumb} alt="" /> : <div className="cover ph"><img src="/logo-icon.png" alt="" /></div>}
+            <CdPlayer track={track} playing={playing} cur={cur} dur={dur} no={p.no} buttons={false} />
           </div>
           <div className="meta">
             <div>

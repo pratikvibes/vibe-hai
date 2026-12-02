@@ -1,8 +1,14 @@
-import { searchYT, clean, cleanArtist, candidates, GENERIC_UPLOADER, type Track } from './music';
+import { searchYT, mixYT, clean, cleanArtist, type Track } from './music';
+import { artistsOf, artistKey, pickSeeds, roundRobin, spread, type Taste } from './taste';
 
-/* Autoplay / "up next" builder. Ideas ported from the Listen-Together repo:
-   several diverse queries run in parallel, junk and re-uploads are dropped, the
-   same song is never queued twice, and no single artist floods the list. */
+/* Autoplay / "up next" builder.
+   The queue is built from TWO kinds of sources, run in parallel:
+     near  - what fits the song that is playing now (YouTube Mix of it + its artist)
+     taste - what fits YOU: YouTube Mixes of songs picked from your likes, most played and latest plays,
+             plus those artists' popular songs
+   Taste is the bigger share, so playing one random search result never drags the whole queue into that
+   one sound. Then junk and re-uploads are dropped, the same song is never queued twice, and the same
+   artist never plays back to back. (Filtering ideas from the Listen-Together repo.) */
 const DERIVATIVE = /\b(slowed|reverb|sped\s*up|speed\s*up|nightcore|8d|bass\s*boosted|karaoke|instrumental|mash-?up|medley|parody|type\s+beat|ringtone|chipmunk|pitched)\b/i;
 const CLUTTER = /\b(1\s*hour|2\s*hours|10\s*hours|full\s*album|podcast|interview|tutorial|reaction|unboxing|review|behind\s*the\s*scenes|making\s*of|compilation|jukebox|playlist|mix|shorts?|status|trailer|teaser|promo|live\s*stream|24\/7|radio)\b/i;
 
@@ -18,49 +24,65 @@ export function songKey(title: string, artist: string) {
 }
 const same = (a: string, b: string) => !!a && !!b && (a === b || (Math.min(a.length, b.length) >= 6 && (a.includes(b) || b.includes(a))));
 
-type In = { seed: Track; recent?: { title: string; artist: string }[]; exclude?: string[]; limit?: number };
+type In = { seed: Track; recent?: { title: string; artist: string }[]; exclude?: string[]; taste?: Taste; limit?: number };
 
-export async function recommend({ seed, recent = [], exclude = [], limit = 12 }: In): Promise<Track[]> {
-  const cand = candidates(seed.title, seed.artist);
-  const realArtist = cand.find((c) => c.artist && !GENERIC_UPLOADER.test(c.artist))?.artist || '';
-  const core = cand[0]?.track || clean(seed.title);
+const DUR_MIN = 90, DUR_MAX = 540;
 
-  const qs: { q: string; w: number }[] = [];
-  if (realArtist) qs.push({ q: `${realArtist} songs`, w: 3 });
-  qs.push({ q: `${core} ${realArtist} similar songs`.replace(/\s+/g, ' ').trim(), w: 2 });
-  qs.push({ q: `songs like ${core}`, w: 1.5 });
-  const seen = new Set([realArtist.toLowerCase()]);
-  for (const r of recent.slice(-6).reverse()) {
-    const a = candidates(r.title, r.artist).find((c) => c.artist && !GENERIC_UPLOADER.test(c.artist))?.artist;
-    if (a && !seen.has(a.toLowerCase())) { seen.add(a.toLowerCase()); qs.push({ q: `${a} popular songs`, w: 2 }); }
-    if (qs.length >= 5) break;
-  }
-
-  const settled = await Promise.allSettled(qs.map(async (x) => ({ x, r: await searchYT(x.q, 15) })));
+export async function recommend({ seed, recent = [], exclude = [], taste = [], limit = 12 }: In): Promise<Track[]> {
+  const seedArtists = artistsOf(seed.title, seed.artist);
+  const core = clean((seed.title || '').split(/\s*(?:\||•|·)\s*/)[0]).split(/\s+-\s+/)[0] || clean(seed.title);
   const ban = new Set(exclude); ban.add(seed.id);
-  const keys = [songKey(seed.title, seed.artist), ...recent.map((r) => songKey(r.title, r.artist))];
   const allowDerivative = DERIVATIVE.test(seed.title);
 
-  const pool = new Map<string, { t: Track; s: number }>();
-  for (const s of settled) {
-    if (s.status !== 'fulfilled') continue;
-    s.value.r.forEach((t, i) => {
-      if (ban.has(t.id) || t.duration < 60 || t.duration > 600) return;
-      if (CLUTTER.test(t.title) || (!allowDerivative && DERIVATIVE.test(t.title))) return;
-      const score = s.value.x.w * 10 - i + Math.random() * 4;
-      const old = pool.get(t.id);
-      if (!old || score > old.s) pool.set(t.id, { t, s: score });
-    });
+  // taste seeds: different artists each time, and not the artist that is already playing
+  const hasTaste = taste.length > 0;
+  const avoidArtists = new Set([artistKey(seed.title, seed.artist), ...recent.slice(-3).map((r) => artistKey(r.title, r.artist))].filter(Boolean));
+  const tSeeds = hasTaste ? pickSeeds(taste, 3, new Set([seed.id]), avoidArtists) : [];
+  const tArtists = hasTaste ? [...new Set(pickSeeds(taste, 4, new Set(), avoidArtists).map((t) => artistsOf(t.title, t.artist)[0]).filter(Boolean))].slice(0, 2) : [];
+
+  type Job = { bucket: 'near' | 'taste'; run: () => Promise<Track[]> };
+  const jobs: Job[] = [
+    { bucket: 'near', run: () => mixYT(seed.id, 25) },
+    { bucket: 'near', run: () => searchYT(seedArtists[0] ? `${seedArtists[0]} songs` : `songs like ${core}`, 15) },
+    ...tSeeds.map((t): Job => ({ bucket: 'taste', run: () => mixYT(t.id, 25) })),
+    ...tArtists.map((a): Job => ({ bucket: 'taste', run: () => searchYT(`${a} popular songs`, 15) })),
+  ];
+  const settled = await Promise.allSettled(jobs.map((j) => j.run()));
+
+  // clean each source, drop anything already queued, played, junk or a repeat of the same song
+  const taken: string[] = [songKey(seed.title, seed.artist), ...recent.map((r) => songKey(r.title, r.artist))];
+  const usable = (t: Track) => {
+    if (!t.id || ban.has(t.id) || t.duration < DUR_MIN || t.duration > DUR_MAX) return false;
+    if (CLUTTER.test(t.title) || (!allowDerivative && DERIVATIVE.test(t.title))) return false;
+    const k = songKey(t.title, t.artist); if (taken.some((x) => same(x, k))) return false;
+    return true;
+  };
+  const near: Track[][] = [], tst: Track[][] = [];
+  settled.forEach((r, i) => {
+    if (r.status !== 'fulfilled') return;
+    const list = r.value.filter(usable);
+    (jobs[i].bucket === 'near' ? near : tst).push(list);
+  });
+
+  // every source gives its songs in turn, so one seed never dominates
+  const nearList = roundRobin(near), tasteList = roundRobin(tst);
+  // pattern: taste x3, then 1 near, repeat (3 of every 4 songs follow your taste, 1 stays close to the song playing)
+  const merged: Track[] = []; const seenIds = new Set<string>(), seenKeys: string[] = [];
+  const take = (src: Track[]) => {
+    while (src.length) {
+      const t = src.shift()!, k = songKey(t.title, t.artist);
+      if (seenIds.has(t.id) || seenKeys.some((x) => same(x, k))) continue;
+      seenIds.add(t.id); seenKeys.push(k); merged.push(t); return true;
+    }
+    return false;
+  };
+  const pattern = hasTaste ? ['t', 't', 't', 'n'] : ['n'];
+  for (let i = 0; merged.length < limit * 3; i++) {
+    const want = pattern[i % pattern.length];
+    const ok = want === 't' ? take(tasteList) || take(nearList) : take(nearList) || take(tasteList);
+    if (!ok) break;
   }
 
-  const ranked = [...pool.values()].sort((a, b) => b.s - a.s);
-  const out: Track[] = []; const per = new Map<string, number>(); const taken: string[] = [...keys];
-  for (const { t } of ranked) {
-    const k = songKey(t.title, t.artist);
-    if (taken.some((x) => same(x, k))) continue;
-    const ch = fold(t.artist); if ((per.get(ch) || 0) >= 3) continue;
-    per.set(ch, (per.get(ch) || 0) + 1); taken.push(k); out.push(t);
-    if (out.length >= limit) break;
-  }
-  return out;
+  const prevKey = artistKey(seed.title, seed.artist);
+  return spread(merged, (t) => artistKey(t.title, t.artist) || t.id, limit, 2, prevKey);
 }
