@@ -2,13 +2,13 @@
    Want a coloured accent (e.g. Spotify green)? Change --accent and --accent-ink below. */
 :root{
   color-scheme:dark;
-  --bg:#000;--panel:#121212;--card:#1f1f1f;
+  --bg:#000;--panel:#161616;--card:#1f1f1f;
   --text:#fff;--sub:#b3b3b3;--hover:rgba(255,255,255,.1);--soft:rgba(255,255,255,.06);--line:rgba(255,255,255,.1);
   --accent:#fff;--accent-ink:#000;--like:var(--accent);
   --rail:280px;--dock:340px;--bar:80px;
   --fs:var(--f-sans),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;
   --fd:var(--f-display),var(--f-sans),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;
-  --fl:var(--f-lcd),'Courier New',monospace;
+  --fl:var(--f-display),'Courier New',monospace;
   --now:#1ed760;
   --ease:cubic-bezier(.22,.8,.2,1);
   --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);
@@ -468,58 +468,20 @@ button.av:hover{transform:scale(1.07)}
 @media (max-width:380px){.cells .big{font-size:30px}}
 
 
-/* ---------- 90s CD player (Now playing panel + phone full screen) ---------- */
-.cdp{container-type:inline-size;position:relative;flex:none;width:100%;aspect-ratio:1/1.2}
-.cdp.nobtn{aspect-ratio:1/1.06}
-.dock .cdp{max-width:340px;margin:2px auto 0}
-.cdp-body{position:absolute;inset:0;border-radius:9cqw;color:#24272b;overflow:hidden;
-  background:linear-gradient(158deg,#f1f2f4 0%,#c9cdd2 36%,#a0a5ac 72%,#8b9097 100%);
-  box-shadow:inset 0 .7cqw 0 rgba(255,255,255,.9),inset 0 -1.4cqw 2.4cqw rgba(0,0,0,.3),inset 1cqw 0 2cqw rgba(255,255,255,.18),0 0 0 .4cqw #5b5f65,0 4cqw 8cqw rgba(0,0,0,.65)}
-.cdp-body::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:repeating-linear-gradient(90deg,rgba(255,255,255,.07) 0 .25cqw,rgba(0,0,0,.025) .25cqw .6cqw)}
-.cdp-brand{position:absolute;left:8cqw;right:8cqw;top:3.6cqw;height:6cqw;display:flex;align-items:center;justify-content:space-between}
-.cdp-brand b{font:700 4.2cqw/1 var(--fd);letter-spacing:-.03em;color:#2b2e33;text-shadow:0 .35cqw 0 rgba(255,255,255,.75)}
-.cdp-tag{font:700 2.5cqw/1 var(--fs);color:#fff;background:#ff5a1f;border-radius:99px;padding:.9cqw 2.2cqw;box-shadow:inset 0 -.4cqw 0 rgba(0,0,0,.2)}
-
-.cdp-well{position:absolute;left:14cqw;top:12cqw;width:72cqw;height:72cqw}
-.cdp-hinge{position:absolute;left:50%;top:-3.4cqw;width:17cqw;height:2.6cqw;transform:translateX(-50%);border-radius:1.2cqw;background:linear-gradient(#cfd3d8,#8d9299);box-shadow:inset 0 -.35cqw 0 rgba(0,0,0,.28),0 .3cqw 0 rgba(255,255,255,.6)}
-.cdp-bezel{position:absolute;inset:0;border-radius:50%;overflow:hidden;background:radial-gradient(circle at 50% 38%,#24282d,#07080a 78%);
-  box-shadow:0 0 0 1.5cqw #b9bec5,0 0 0 1.9cqw #6e737a,0 .6cqw 0 1.9cqw rgba(255,255,255,.65),inset 0 1.2cqw 2.6cqw rgba(0,0,0,.95)}
-.cdp-disc{position:absolute;inset:3%;border-radius:50%;animation:discIn .75s var(--ease) both}
-.cdp-spin{position:absolute;inset:0;border-radius:50%;animation:cdspin 2.4s linear infinite;animation-play-state:paused;will-change:transform}
+/* ---------- classic CD (Now playing panel + phone full screen) ---------- */
+.cdp{container-type:inline-size;position:relative;flex:none;width:100%;aspect-ratio:1/1}
+.dock .cdp{max-width:300px;margin:8px auto 0}
+.cdp-body{position:absolute;inset:0;display:grid;place-items:center}
+.cdp-disc{position:relative;width:92%;aspect-ratio:1;border-radius:50%;box-shadow:0 3cqw 8cqw rgba(0,0,0,.7),0 0 0 .5cqw rgba(255,255,255,.12);animation:discIn .6s var(--ease) both}
+.cdp-spin{position:absolute;inset:0;border-radius:50%;overflow:hidden;animation:cdspin 3s linear infinite;animation-play-state:paused;will-change:transform;
+  background:radial-gradient(circle,#d9d9d9 0 18%,transparent 18.5%),conic-gradient(#e6e6e6,#9a9a9a,#f2f2f2,#8f8f8f,#e6e6e6)}
 .cdp.on .cdp-spin{animation-play-state:running}
-.cdp-art{position:absolute;inset:0;border-radius:50%;background:#1d1f22 center/cover no-repeat}
-.cdp-rim{position:absolute;inset:0;border-radius:50%;box-shadow:inset 0 0 0 1.1cqw rgba(226,229,234,.6),inset 0 0 0 1.4cqw rgba(0,0,0,.28)}
-.cdp-ring{position:absolute;left:50%;top:50%;width:31%;height:31%;transform:translate(-50%,-50%);border-radius:50%;
-  background:radial-gradient(circle,rgba(238,240,243,.96) 0 36%,rgba(188,194,202,.86) 37% 100%);box-shadow:0 0 0 .5cqw rgba(255,255,255,.4),inset 0 0 1.4cqw rgba(0,0,0,.3)}
-.cdp-hub{position:absolute;left:50%;top:50%;width:10%;height:10%;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,#0b0c0e 0 52%,#d3d6db 54% 100%);box-shadow:0 0 0 .4cqw rgba(0,0,0,.35)}
-.cdp-sheen{position:absolute;inset:3%;border-radius:50%;pointer-events:none;mix-blend-mode:screen;opacity:.75;
-  background:conic-gradient(from 35deg,rgba(255,255,255,0),rgba(120,205,255,.5) 38deg,rgba(255,135,230,.45) 78deg,rgba(255,255,170,.45) 118deg,rgba(255,255,255,0) 160deg,rgba(255,255,255,0) 205deg,rgba(150,255,205,.45) 245deg,rgba(185,150,255,.5) 292deg,rgba(255,255,255,0) 340deg)}
-.cdp-glare{position:absolute;inset:0;border-radius:50%;pointer-events:none;background:linear-gradient(118deg,rgba(255,255,255,.36) 0,rgba(255,255,255,.07) 30%,transparent 31%),rgba(12,16,20,.12);box-shadow:inset 0 0 0 .5cqw rgba(255,255,255,.1)}
-
-.cdp-lcd{position:absolute;left:14cqw;right:14cqw;top:89cqw;height:13.5cqw;border-radius:1.8cqw;padding:1.5cqw 2.6cqw 1.8cqw;
-  display:grid;grid-template-columns:1fr auto;grid-template-rows:1fr auto;align-items:center;row-gap:.7cqw;
-  font-family:var(--fl);color:#26331f;background:linear-gradient(#b7c6ab,#9bac8f);
-  box-shadow:inset 0 .7cqw 1.2cqw rgba(0,0,0,.38),0 0 0 .7cqw #7c8188,0 .6cqw 0 .7cqw rgba(255,255,255,.7)}
-.l-left{display:flex;align-items:center;gap:1.8cqw;font-size:3.6cqw;line-height:1}
-.l-ico{font-size:3cqw}
-.l-time{justify-self:end;font-size:6.6cqw;line-height:1;letter-spacing:.02em}
-.l-bar{grid-column:1/-1;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:.7cqw;height:1.7cqw}
-.l-bar i{background:rgba(38,51,31,.15)}.l-bar i.on{background:#26331f}
-.l-none{grid-column:1/-1;justify-self:center;font-size:5cqw;letter-spacing:.12em;opacity:.8}
-.cdp.on .l-ico{animation:lcdblink 1.2s steps(2,start) infinite}
-@keyframes lcdblink{50%{opacity:.25}}
-
-.cdp-btns{position:absolute;left:14cqw;right:14cqw;top:107cqw;height:10.5cqw;display:grid;grid-template-columns:1fr 1.4fr 1fr;gap:3cqw}
-.cdp-b{display:grid;place-items:center;border-radius:3cqw;color:#2a2d31;background:linear-gradient(#f6f7f8,#cdd1d6 58%,#b6bbc1);
-  box-shadow:0 .9cqw 0 #6c7178,0 1.8cqw 1.8cqw rgba(0,0,0,.3),inset 0 .45cqw 0 rgba(255,255,255,.95);transition:transform .08s,box-shadow .08s}
-.cdp-b svg{width:5.2cqw;height:5.2cqw}
-.cdp-b:active{transform:translateY(.9cqw);box-shadow:0 0 0 #6c7178,inset 0 .7cqw 1.2cqw rgba(0,0,0,.3)}
-.cdp-b.main{color:#fff;background:linear-gradient(#52565c,#25282c);box-shadow:0 .9cqw 0 #0d0e10,0 1.8cqw 1.8cqw rgba(0,0,0,.4),inset 0 .45cqw 0 rgba(255,255,255,.25)}
-.cdp-b.main svg{width:5.8cqw;height:5.8cqw}
-.cdp-b.main:active{box-shadow:0 0 0 #0d0e10,inset 0 .7cqw 1.2cqw rgba(0,0,0,.5)}
-.cdp-b:focus-visible{outline:2px solid #ff5a1f;outline-offset:2px}
+.cdp-art{position:absolute;inset:7% ;border-radius:50%;background:#222 center/cover no-repeat;box-shadow:0 0 0 .6cqw rgba(0,0,0,.25)}
+.cdp-ring{position:absolute;left:50%;top:50%;width:26%;height:26%;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,#ececec 0 40%,#bdbdbd 41% 100%);box-shadow:0 0 0 .5cqw rgba(0,0,0,.2)}
+.cdp-hub{position:absolute;left:50%;top:50%;width:9%;height:9%;transform:translate(-50%,-50%);border-radius:50%;background:#0d0d0d;box-shadow:0 0 0 .6cqw rgba(255,255,255,.55)}
+.cdp.blank .cdp-body::after{content:"";width:92%;aspect-ratio:1;border-radius:50%;border:.6cqw dashed rgba(255,255,255,.25)}
 @keyframes cdspin{to{transform:rotate(360deg)}}
-@keyframes discIn{from{opacity:0;transform:scale(1.2) rotate(-50deg)}to{opacity:1;transform:none}}
+@keyframes discIn{from{opacity:0;transform:scale(1.1) rotate(-30deg)}to{opacity:1;transform:none}}
 
 /* small spinning discs: player bar + phone mini player */
 .pl-cover{border-radius:50%}
@@ -536,3 +498,29 @@ button.av:hover{transform:scale(1.07)}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
 }
+
+/* ---------- Music2D look: monochrome, pixel type, outlined pills (dark version) ---------- */
+:root{--ink:#e8e8e8;--ink-dim:#9a9a9a;--sub:#9a9a9a;--accent:#e8e8e8;--accent-ink:#0a0a0a;--stroke:2px solid #e8e8e8}
+html,body{background:#000}
+.app{padding:8px;gap:0}
+.panel{border-radius:18px;background:#161616}
+.title,.sec,.auth h1,.sdrop h4,.dock-h h3,.lc-h h4{font-family:var(--fd);font-weight:700;letter-spacing:0}
+.title{font-size:clamp(28px,3vw,42px);line-height:1.05}
+.sec{font-size:22px}
+.btn,.chip,.tabs button,.lib-chips .chip{font-family:var(--fd);letter-spacing:.02em}
+.btn{border:var(--stroke);color:var(--ink)}
+.btn.solid{background:var(--ink);color:#0a0a0a;border-color:var(--ink)}
+.chip,.lib-chips .chip{background:transparent;border:1.5px solid var(--ink);color:var(--ink);padding:5px 16px}
+.chip:hover,.lib-chips .chip:hover{background:rgba(255,255,255,.12)}
+.chip.on,.lib-chips .chip.on{background:var(--ink);color:#0a0a0a}
+.sbox{background:transparent;border:var(--stroke);color:var(--ink);height:44px}
+.sbox:hover{background:rgba(255,255,255,.06);border-color:#fff}
+.sbox:focus-within{background:rgba(255,255,255,.08);border-color:#fff}
+.homebtn{background:transparent;border:var(--stroke);color:var(--ink)}
+.cv,.cv.big{border-radius:14px}
+.cards .card,.card{border-radius:14px}
+.av{background:var(--ink);color:#0a0a0a;font-family:var(--fd);border-radius:8px}
+.cdp-b,.ib.lg{font-family:var(--fd)}
+.field input,.field select{border:var(--stroke);border-radius:999px;background:transparent}
+.tabs{background:#232323}
+.logo{filter:none}
