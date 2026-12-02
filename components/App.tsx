@@ -52,11 +52,12 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
   const [panel, setPanel] = useState<Panel>('now'); const [mob, setMob] = useState(false); const [ctxName, setCtxName] = useState('');
   const [libQ, setLibQ] = useState(''); const [libS, setLibS] = useState(false); const [libF, setLibF] = useState<'' | 'lists' | 'liked'>('');
   const [autoplay, setAutoplayState] = useState(true); const [autoBusy, setAutoBusy] = useState(false); const [searched, setSearched] = useState(false);
+  const resume = useRef<{ id?: string; pos: number; play: boolean } | null>(null), curRef = useRef(0), playRef = useRef(false), idxRef = useRef(0);
   const yt = useRef<any>(null), started = useRef(false), loaded = useRef(false), logged = useRef(''), nextRef = useRef<any>(null);
   const toastT = useRef<any>(null), act = useRef<any>({}), stage = useRef<HTMLDivElement>(null);
   const fetching = useRef(false), tried = useRef(''), played = useRef<Set<string>>(new Set()), seq = useRef(0);
   const qRef = useRef<T[]>([]), iRef = useRef(0);
-  qRef.current = queue; iRef.current = idx;
+  qRef.current = queue; iRef.current = idx; curRef.current = cur; playRef.current = playing; idxRef.current = idx;
   const track = queue[idx];
 
   const say = (m: string) => { setToast(m); clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(''), 2400); };
@@ -67,7 +68,15 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
   useEffect(() => {
     api('/api/likes').then((d) => setLikes(d.tracks || []));
     loadLists();
-    api('/api/queue').then((d) => { setQueue(d.items || []); setIdx(d.idx || 0); loaded.current = true; });
+    api('/api/queue').then((d) => {
+      const items: T[] = d.items || [], i = d.idx || 0; let pos = d.pos || 0, play = false;
+      try { // this browser remembers the exact second and whether music was playing
+        const l = JSON.parse(localStorage.getItem('vh_pos') || 'null');
+        if (l && items[i] && l.id === items[i].id) { pos = l.t || 0; play = !!l.play; }
+      } catch {}
+      if (items[i]) resume.current = { id: items[i].id, pos, play };
+      setQueue(items); setIdx(i); loaded.current = true;
+    });
   }, [loadLists]);
   useEffect(() => {
     const m = window.matchMedia('(max-width: 899.98px)'); const f = () => setMob(m.matches);
@@ -92,7 +101,20 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
   useEffect(() => {
     if (!ready || !track) return;
     logged.current = ''; setCur(0); played.current.add(track.id);
-    started.current ? yt.current.loadVideoById(track.id) : yt.current.cueVideoById(track.id);
+    const rs = resume.current && resume.current.id === track.id ? resume.current : null; resume.current = null;
+    if (rs) { // page was refreshed: continue from the same second
+      const arg = { videoId: track.id, startSeconds: rs.pos > 3 ? rs.pos : 0 };
+      setCur(arg.startSeconds);
+      if (rs.play) {
+        started.current = true; yt.current.loadVideoById(arg);
+        setTimeout(() => { // the browser may refuse sound until you touch the page: resume on the first tap or key
+          if (playRef.current) return;
+          say('Tap anywhere to resume');
+          const go1 = () => { yt.current?.playVideo?.(); };
+          window.addEventListener('pointerdown', go1, { once: true }); window.addEventListener('keydown', go1, { once: true });
+        }, 1800);
+      } else yt.current.cueVideoById(arg);
+    } else started.current ? yt.current.loadVideoById(track.id) : yt.current.cueVideoById(track.id);
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({ title: track.title, artist: track.artist, artwork: [{ src: track.thumb }] });
       navigator.mediaSession.setActionHandler('play', () => yt.current.playVideo());
@@ -113,9 +135,23 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
     }, 250); // 4 updates a second keeps the lyrics tight
     return () => clearInterval(t);
   }, [track?.id, bump]); // eslint-disable-line
+  useEffect(() => { // remember the playing position (this browser + account)
+    const save = (beacon = false) => {
+      const t = qRef.current[iRef.current]; if (!t || !loaded.current || resume.current) return; // wait until the saved spot has been restored
+      const pos = Math.floor(curRef.current);
+      try { localStorage.setItem('vh_pos', JSON.stringify({ id: t.id, t: pos, play: playRef.current })); } catch {}
+      const body = JSON.stringify({ pos, idx: iRef.current });
+      if (beacon && navigator.sendBeacon) navigator.sendBeacon('/api/queue', new Blob([body], { type: 'application/json' }));
+      else if (playRef.current && pos % 10 < 2) fetch('/api/queue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+    };
+    const tick = setInterval(() => save(), 2000);
+    const hide = () => save(true), vis = () => { if (document.visibilityState === 'hidden') save(true); };
+    window.addEventListener('pagehide', hide); document.addEventListener('visibilitychange', vis);
+    return () => { clearInterval(tick); window.removeEventListener('pagehide', hide); document.removeEventListener('visibilitychange', vis); };
+  }, []);
   useEffect(() => { // save queue (debounced)
     if (!loaded.current) return;
-    const t = setTimeout(() => api('/api/queue', 'PUT', { items: queue, idx }), 800);
+    const t = setTimeout(() => api('/api/queue', 'PUT', { items: queue, idx, pos: Math.floor(curRef.current) }), 800);
     return () => clearTimeout(t);
   }, [queue, idx]);
 
