@@ -1,0 +1,19 @@
+CREATE TABLE IF NOT EXISTS users (
+  id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, username TEXT UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS playlists (
+  id SERIAL PRIMARY KEY, user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, cover TEXT, created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS playlist_tracks (
+  id SERIAL PRIMARY KEY, playlist_id INT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+  video_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT, thumb TEXT, duration INT DEFAULT 0);
+CREATE TABLE IF NOT EXISTS likes (
+  user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE, video_id TEXT NOT NULL,
+  title TEXT NOT NULL, artist TEXT, thumb TEXT, duration INT DEFAULT 0,
+  created_at TIMESTAMPTZ DEFAULT now(), PRIMARY KEY (user_id, video_id));
+CREATE TABLE IF NOT EXISTS queue (
+  user_id INT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, items JSONB NOT NULL DEFAULT '[]', idx INT DEFAULT 0);
+CREATE TABLE IF NOT EXISTS history (
+  id SERIAL PRIMARY KEY, user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  video_id TEXT NOT NULL, title TEXT, artist TEXT, seconds INT DEFAULT 0, played_at TIMESTAMPTZ DEFAULT now());
+CREATE INDEX IF NOT EXISTS history_user_idx ON history(user_id, played_at);
