@@ -229,6 +229,7 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
     if (mob) { if (m === 'now') setSheet(true); else go_tab(m === 'lyrics' ? 'Lyrics' : 'Queue'); return; }
     setPanel((p) => (p === m ? null : m));
   };
+  const openNow = () => { if (mob) setSheet(true); else setPanel('now'); };
   const full = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); };
 
   act.current = { toggle, prev, next, like, track, focusSearch };
@@ -279,7 +280,6 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
   const hello = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
   const countOf = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`;
   const moreActive = !TABBAR.includes(tab);
-  const upNext = queue.map((t, i) => ({ ...t, _i: i })).filter((x) => x._i > idx);
   const libLists = lists.filter((p) => !libQ.trim() || p.name.toLowerCase().includes(libQ.trim().toLowerCase()));
   const showLiked = libF !== 'lists' && (!libQ.trim() || 'liked songs'.includes(libQ.trim().toLowerCase()));
   const dockOn = !mob && !!panel;
@@ -461,8 +461,8 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
 
       {dockOn && (
         <aside className="dock" aria-label={panel === 'queue' ? 'Queue' : panel === 'lyrics' ? 'Lyrics' : 'Now playing'}>
-          {panel === 'now' && <NowPanel track={track} ctx={ctxName} liked={track ? liked(track.id) : false} lyr={lyr} cur={cur} offset={offset} upNext={upNext}
-            onLike={() => track && like(track)} onGo={go} onMore={() => track && setMenu({ t: track, i: idx, ctx: 'search' })} onLyrics={() => setPanel('lyrics')} onQueue={() => setPanel('queue')} onClose={() => setPanel(null)} />}
+          {panel === 'now' && <NowPanel track={track} ctx={ctxName} liked={track ? liked(track.id) : false} lyr={lyr} cur={cur} offset={offset} onSeek={seekTo}
+            onLike={() => track && like(track)} onMore={() => track && setMenu({ t: track, i: idx, ctx: 'search' })} onLyrics={() => setPanel('lyrics')} onClose={() => setPanel(null)} />}
           {panel === 'lyrics' && <LyricsPanel track={track} lyr={lyr} cur={cur} offset={offset} setOffset={setOffset} onSeek={seekTo} onClose={() => setPanel(null)} />}
           {panel === 'queue' && <QueuePanel queue={queue} idx={idx} playing={playing} loading={autoBusy} ctxName={ctxName} onGo={go} onMove={move} onRemove={removeQ} onClear={clearQ} onMore={(t: T, i: number) => setMenu({ t, i, ctx: 'queue' })} onClose={() => setPanel(null)} />}
         </aside>
@@ -473,7 +473,7 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
         open={sheet} onClose={() => setSheet(false)} onToggle={toggle} onPrev={prev} onNext={() => next()}
         onShuffle={() => setShuffle(!shuffle)} onRepeat={() => setRepeat(!repeat)} onLike={() => track && like(track)}
         onSeek={(f: number) => dur && seekTo(f * dur)} onSeekBy={(s: number) => seekTo(Math.max(0, Math.min(dur, cur + s)))}
-        onVol={setVol} onMute={mute} onPanel={onPanel} onFull={full}
+        onVol={setVol} onMute={mute} onPanel={onPanel} onOpenNow={openNow} onFull={full}
         onLyrics={() => { go_tab('Lyrics'); setSheet(false); }} onQueue={() => { go_tab('Queue'); setSheet(false); }}
         onMore={() => track && setMenu({ t: track, i: idx, ctx: 'search' })}
       />

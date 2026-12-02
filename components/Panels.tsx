@@ -35,28 +35,8 @@ export function LyricLines({ lyr, cur, offset, onSeek }: { lyr: Lyr; cur: number
   );
 }
 
-/* ---------- small lyrics card for the Now playing panel ---------- */
-function Preview({ lyr, cur, offset, onOpen }: { lyr: Lyr; cur: number; offset: number; onOpen: () => void }) {
-  const lines = lyr?.lines || [];
-  const a = activeLine(lines, cur + offset);
-  let body: any;
-  if (!lyr) body = <p className="lp-note">Finding lyrics...</p>;
-  else if (!lines.length && !lyr.plain) body = <p className="lp-note">No lyrics for this song.</p>;
-  else if (!lines.length) body = <p className="lp-plain">{lyr.plain!.split('\n').slice(0, 6).join('\n')}</p>;
-  else {
-    const from = Math.max(0, a - 1);
-    body = lines.slice(from, from + 5).map((l, k) => <p key={from + k} className={from + k === a ? 'lp a' : 'lp'}>{l.s || '\u266a'}</p>);
-  }
-  return (
-    <button className="lcard" onClick={onOpen} aria-label="Open lyrics">
-      <h4>Lyrics preview</h4>
-      <div className="lcard-b">{body}</div>
-    </button>
-  );
-}
-
-/* ---------- right panel: Now playing ---------- */
-export function NowPanel({ track, ctx, liked, lyr, cur, offset, upNext, onLike, onGo, onMore, onLyrics, onQueue, onClose }: any) {
+/* ---------- right panel: Now playing (cover, title, big live lyrics) ---------- */
+export function NowPanel({ track, ctx, liked, lyr, cur, offset, onLike, onMore, onLyrics, onSeek, onClose }: any) {
   return (
     <>
       <div className="dock-h"><h3>{ctx || 'Now playing'}</h3><button className="ib" onClick={onClose} aria-label="Close panel"><Icon n="x" size={18} /></button></div>
@@ -68,17 +48,10 @@ export function NowPanel({ track, ctx, liked, lyr, cur, offset, upNext, onLike, 
             <button className={'ib heart' + (liked ? ' on' : '')} onClick={onLike} aria-label={liked ? 'Remove from Liked' : 'Add to Liked'} aria-pressed={liked}><Icon n={liked ? 'check' : 'plus'} size={24} /></button>
             <button className="ib" onClick={onMore} aria-label="Song options"><Icon n="more" size={20} /></button>
           </div>
-          <Preview lyr={lyr} cur={cur} offset={offset} onOpen={onLyrics} />
-          {upNext.length > 0 && (
-            <div className="next-card">
-              <div className="nc-h"><h4>Next in queue</h4><button onClick={onQueue}>Open queue</button></div>
-              {upNext.slice(0, 3).map((t: any, i: number) => (
-                <button key={t.id + i} className="mini-row" onClick={() => onGo(t._i)}>
-                  <img src={t.thumb} alt="" /><div><b>{t.title}</b><span>{t.artist}</span></div>
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="lcard">
+            <div className="lc-h"><h4>Lyrics</h4><button className="ib" onClick={onLyrics} aria-label="Expand lyrics" title="Expand lyrics"><Icon n="expand" size={18} /></button></div>
+            <LyricLines lyr={lyr} cur={cur} offset={offset} onSeek={onSeek} />
+          </div>
         </div>
       ) : (
         <div className="dock-empty"><img src="/logo-icon.png" alt="" /><p>Play a song and its cover and lyrics show up here.</p></div>

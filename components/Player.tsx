@@ -52,7 +52,9 @@ export default function Player(p: any) {
         <div className="pl">
           {track ? (
             <>
-              <img src={track.thumb} alt="" />
+              <button className="pl-cover" onClick={p.onOpenNow} aria-label="Open Now playing" title="Open Now playing">
+                <img src={track.thumb} alt="" /><span className="pl-exp"><Icon n="expand" size={18} /></span>
+              </button>
               <div className="info">
                 <b title={track.title}>{track.title}</b>
                 <span>{track.artist}</span>

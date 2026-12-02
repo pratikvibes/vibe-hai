@@ -49,31 +49,58 @@ async function viaInnerTube(q: string, limit: number): Promise<Track[]> {
 }
 
 const MIRRORS = ['https://inv.nadeko.net', 'https://yewtu.be', 'https://invidious.nerdvpn.de'];
-async function viaMirrors(q: string, limit: number): Promise<Track[]> {
-  for (const base of MIRRORS) {
-    try {
-      const a: any[] = await withTimeout(async (signal) => {
-        const r = await fetch(`${base}/api/v1/search?type=video&q=${encodeURIComponent(q)}`, { signal, headers: { 'User-Agent': UA } });
-        if (!r.ok) throw new Error('mirror ' + r.status); return r.json();
-      }, 5000);
-      const v = (Array.isArray(a) ? a : []).filter((x) => x?.videoId).slice(0, limit)
-        .map((x) => ({ id: x.videoId, title: x.title || '', artist: x.author || '', thumb: thumbOf(x.videoId), duration: x.lengthSeconds || 0 }));
-      if (v.length) return v;
-    } catch { /* try the next mirror */ }
-  }
-  return [];
+async function viaMirror(base: string, q: string, limit: number): Promise<Track[]> {
+  const a: any[] = await withTimeout(async (signal) => {
+    const r = await fetch(`${base}/api/v1/search?type=video&q=${encodeURIComponent(q)}`, { signal, headers: { 'User-Agent': UA } });
+    if (!r.ok) throw new Error('mirror ' + r.status); return r.json();
+  }, 5000);
+  return (Array.isArray(a) ? a : []).filter((x) => x?.videoId).slice(0, limit)
+    .map((x) => ({ id: x.videoId, title: x.title || '', artist: x.author || '', thumb: thumbOf(x.videoId), duration: x.lengthSeconds || 0 }));
+}
+
+/** Run all of these at the same time; the first one that finds songs wins. */
+function firstFound(fns: (() => Promise<Track[]>)[]): Promise<{ v: Track[]; threw: boolean }> {
+  return new Promise((resolve) => {
+    let left = fns.length, threw = 0;
+    if (!left) return resolve({ v: [], threw: false });
+    fns.forEach((fn) => fn().then((v) => { if (v.length) resolve({ v, threw: false }); }, () => { threw++; })
+      .finally(() => { if (--left === 0) resolve({ v: [], threw: threw === fns.length }); }));
+  });
+}
+
+/** Looser versions of what was typed, so "something related" always comes back. */
+function relaxed(q: string): string[] {
+  const base = q.normalize('NFKC').replace(/[\[\](){}|"\u201c\u201d\u2018\u2019.,:;!?*_~`^<>\\/&+-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const lean = base.replace(NOISE, ' ').replace(/\s+/g, ' ').trim();
+  const w = (lean || base).split(' ').filter(Boolean);
+  const out = [base, lean, w.slice(0, Math.max(2, Math.ceil(w.length * 0.6))).join(' '), w.slice(0, 2).join(' ')];
+  const seen = new Set([q.trim().toLowerCase()]);
+  return out.filter((x) => { const k = x.toLowerCase(); if (!x || seen.has(k)) return false; seen.add(k); return true; }).slice(0, 3);
+}
+
+async function tryAll(q: string, limit: number): Promise<{ v: Track[]; threw: boolean }> {
+  const r = await firstFound([() => viaSr(q, limit), () => viaInnerTube(q, limit)]);
+  if (r.v.length) return r;
+  const m = await firstFound(MIRRORS.map((b) => () => viaMirror(b, q, limit)));
+  return m.v.length ? m : { v: [], threw: r.threw && m.threw };
 }
 
 export async function searchYT(q: string, limit = 15): Promise<Track[]> {
   const key = `${limit}:${q.toLowerCase()}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < 5 * 60_000) return hit.v;
-  let v: Track[] = [];
-  for (const attempt of [() => viaSr(q, limit), () => viaSr(q, limit), () => viaInnerTube(q, limit), () => viaMirrors(q, limit)]) {
-    try { v = await attempt(); } catch { v = []; }
-    if (v.length) break;
+  const t0 = Date.now();
+  let v: Track[] = [], threw = true;
+  const first = await tryAll(q, limit); v = first.v; threw = first.threw;
+  if (!v.length) { // nothing for the exact words: search close variations instead of giving up
+    for (const alt of relaxed(q)) {
+      if (Date.now() - t0 > 18_000) break;
+      const r = await tryAll(alt, limit);
+      if (!r.threw) threw = false;
+      if (r.v.length) { v = r.v; break; }
+    }
   }
-  if (!v.length) throw new Error('search failed');
+  if (!v.length) { if (threw) throw new Error('search failed'); return []; }
   if (cache.size > 300) cache.clear();
   cache.set(key, { at: Date.now(), v });
   return v;
@@ -144,19 +171,37 @@ export function parseLrc(text: string): Line[] {
 }
 
 const lyricCache = new Map<string, any>();
+const norm = (x: string) => x.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+const toks = (x: string) => norm(x).split(' ').filter((w) => w.length > 1);
+
+/** plain lyrics from a second source when LRCLIB has nothing */
+async function ovh(artist: string, track: string): Promise<string | null> {
+  if (!artist || !track) return null;
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 5000);
+  try {
+    const r = await fetch(`https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(track)}`, { signal: ctl.signal, headers: { 'User-Agent': 'VibeHai/1.1' } });
+    if (!r.ok) return null;
+    const t = ((await r.json()) as any)?.lyrics;
+    return typeof t === 'string' && t.trim().length > 40 ? t.trim() : null;
+  } catch { return null; } finally { clearTimeout(timer); }
+}
+
 export async function getLyrics(title: string, artist: string, duration = 0) {
   const key = `${title}|${artist}|${Math.round(duration)}`;
   if (lyricCache.has(key)) return lyricCache.get(key);
 
   const cands = candidates(title, artist);
   const pool: Rec[] = [];
-  const add = (x: Rec | Rec[] | null) => { if (x) pool.push(...(Array.isArray(x) ? x : [x])); };
+  const add = (x: Rec | Rec[] | null, loose = false) => {
+    if (!x) return; const arr = Array.isArray(x) ? x : [x];
+    pool.push(...(loose ? arr.map((r) => ({ ...r, __loose: true } as Rec)) : arr));
+  };
 
   // 1) exact lookups with duration are the most accurate for sync
   if (duration > 0) {
     const exact = await Promise.all(cands.slice(0, 3).filter((c) => c.artist).map((c) =>
       lrc<Rec>('/api/get', { track_name: c.track, artist_name: c.artist, duration: String(Math.round(duration)) })));
-    exact.forEach(add);
+    exact.forEach((x) => add(x));
   }
   // 2) fuzzy searches
   if (!pool.some((p) => p.syncedLyrics)) {
@@ -164,20 +209,46 @@ export async function getLyrics(title: string, artist: string, duration = 0) {
       ...cands.slice(0, 4).map((c) => lrc<Rec[]>('/api/search', c.artist ? { track_name: c.track, artist_name: c.artist } : { track_name: c.track })),
       lrc<Rec[]>('/api/search', { q: `${cleanArtist(artist)} ${clean(title)}`.trim() }),
     ]);
-    found.forEach(add);
+    found.forEach((x) => add(x));
   }
 
-  const usable = pool.filter((p) => !p.instrumental && (p.syncedLyrics || p.plainLyrics));
+  const usable0 = () => pool.filter((p) => !p.instrumental && (p.syncedLyrics || p.plainLyrics));
+
+  // 3) nothing yet: try looser wording (title only, first words, each part of "A - B"), keeping only close matches
+  if (!usable0().length) {
+    const words = clean(title).split(' ').filter(Boolean);
+    const parts = (title || '').split(/\s*(?:\||\u2022|\u00b7|\/\/|[-\u2013\u2014])\s*/).map(clean).filter((x) => x.length > 2);
+    const qs = [...new Set([clean(title), cands[0]?.track || '', words.slice(0, 4).join(' '), words.slice(0, 2).join(' '), ...parts].map((x) => x.trim()).filter((x) => x.length > 2))].slice(0, 6);
+    const loose = await Promise.all(qs.map((q) => lrc<Rec[]>('/api/search', { q })));
+    loose.forEach((x) => add(x, true));
+  }
+
+  const want = new Set([...toks(title), ...toks(artist)]);
+  const close = (p: Rec & { __loose?: boolean }) => {
+    if (!p.__loose) return true;
+    const rt = toks(p.trackName || ''); if (!rt.length) return false;
+    const hit = rt.filter((w) => want.has(w)).length / rt.length;
+    const durOk = !duration || !p.duration || Math.abs(p.duration - duration) <= 25;
+    return hit >= 0.6 && durOk;
+  };
+  const usable = usable0().filter(close);
   const gap = (p: Rec) => (duration && p.duration ? Math.abs(p.duration - duration) : 999);
   const score = (p: Rec) => (p.syncedLyrics ? 0 : 1000) + Math.min(gap(p), 500);
   usable.sort((a, b) => score(a) - score(b));
   const best = usable[0];
 
   const lines = best?.syncedLyrics ? parseLrc(best.syncedLyrics) : [];
-  const res = {
+  const res: { lines: Line[] | null; plain: string | null } = {
     lines: lines.length > 3 ? lines : null,
     plain: best?.plainLyrics || (best?.syncedLyrics ? lines.map((l) => l.s).join('\n') : null),
   };
+
+  // 4) still nothing: a second lyrics source (plain text, not time-synced)
+  if (!res.lines && !res.plain) {
+    const tries = cands.filter((c) => c.artist).slice(0, 3);
+    for (const c of tries) { const t = await ovh(c.artist, c.track); if (t) { res.plain = t; break; } }
+  }
+
   if (lyricCache.size > 200) lyricCache.clear();
   if (res.lines || res.plain) lyricCache.set(key, res);
   return res;
