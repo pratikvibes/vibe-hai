@@ -22,6 +22,8 @@ const P: Record<string, ReactNode> = {
   edit: <><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13.5 6.5l4 4" /></>,
   up: <path d="M6 14l6-6 6 6" />,
   down: <path d="M6 10l6 6 6-6" />,
+  back: <path d="M15 18l-6-6 6-6" />,
+  right: <path d="M9 6l6 6-6 6" />,
   grip: <><circle cx="9" cy="6" r="1.3" fill="currentColor" /><circle cx="15" cy="6" r="1.3" fill="currentColor" /><circle cx="9" cy="12" r="1.3" fill="currentColor" /><circle cx="15" cy="12" r="1.3" fill="currentColor" /><circle cx="9" cy="18" r="1.3" fill="currentColor" /><circle cx="15" cy="18" r="1.3" fill="currentColor" /></>,
   logout: <path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9" />,
   eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>,
@@ -31,7 +33,7 @@ const P: Record<string, ReactNode> = {
   mic: <><circle cx="15.5" cy="8.5" r="3.8" /><rect x="7.5" y="9" width="4.6" height="11" rx="2.3" transform="rotate(45 9.8 14.5)" /></>,
   nowview: <><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="M14.5 4.5v15" /><path d="M17.5 9h-.01" /></>,
   full: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
-  check: <><circle cx="12" cy="12" r="9" fill="currentColor" stroke="none" /><path d="M7.8 12.3l2.9 2.9 5.5-5.8" stroke="#000" /></>,
+  check: <><circle cx="12" cy="12" r="9" fill="currentColor" stroke="none" /><path d="M7.8 12.3l2.9 2.9 5.5-5.8" stroke="var(--accent-ink, #0A0A0A)" /></>,
   clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>,
   recents: <path d="M4 6h16M4 12h16M4 18h10" />,
   expand: <path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />,
@@ -39,6 +41,9 @@ const P: Record<string, ReactNode> = {
   library: <path d="M5 4v16M10 4v16M14.5 5.5l4.5 14.5" />,
   gear: <><circle cx="12" cy="12" r="3.2" /><path d="M12 3.5v2.3M12 18.2v2.3M3.5 12h2.3M18.2 12h2.3M6 6l1.6 1.6M16.4 16.4L18 18M6 18l1.6-1.6M16.4 7.6L18 6" /></>,
   image: <><rect x="4" y="5" width="16" height="14" rx="1.5" /><circle cx="9" cy="10" r="1.6" /><path d="M5 17l5-4.5 3.5 3L16 13l4 4" /></>,
+  warn: <><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.9L1.8 18.2a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" /></>,
+  info: <><circle cx="12" cy="12" r="9" /><path d="M12 16v-4M12 8h.01" /></>,
+  keyboard: <><rect x="3" y="6" width="18" height="12" rx="2" /><path d="M7 10h.01M11 10h.01M15 10h.01M17 10h.01M7 14h10" /></>,
 };
 
 export default function Icon({ n, size = 20, solid = false }: { n: string; size?: number; solid?: boolean }) {

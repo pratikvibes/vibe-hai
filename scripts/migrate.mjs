@@ -34,7 +34,11 @@ for (let attempt = 1; attempt <= 3; attempt++) {
     process.exit(0);
   } catch (e) {
     console.error(`Vibe Hai: database setup failed (attempt ${attempt}/3): ${e.message}`);
-    if (attempt === 3) process.exit(1);
+    if (attempt === 3) {
+      if (process.env.VERCEL) process.exit(1);
+      console.warn('Vibe Hai: skipping database setup (database unreachable).');
+      process.exit(0);
+    }
     await new Promise((r) => setTimeout(r, 2500)); // Neon may be waking from idle
   }
 }

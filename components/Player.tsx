@@ -1,9 +1,8 @@
 'use client';
 import Icon from './Icon';
-import CdPlayer from './CdPlayer';
 import { fmt } from '@/lib/types';
 
-/* ---------- Seek bar (thin Spotify-style slider) ---------- */
+/* ---------- Seek bar ---------- */
 export function Seek({ cur, dur, onSeek, onSeekBy, under = false }: any) {
   const pct = dur ? Math.min(100, (cur / dur) * 100) : 0;
   const at = (e: any) => {
@@ -21,9 +20,15 @@ export function Seek({ cur, dur, onSeek, onSeekBy, under = false }: any) {
         aria-valuemin={0}
         aria-valuemax={Math.round(dur) || 0}
         aria-valuenow={Math.round(cur)}
+        aria-valuetext={`${fmt(cur)} of ${fmt(dur)}`}
         onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); at(e); }}
         onPointerMove={(e) => { if (e.buttons === 1) at(e); }}
-        onKeyDown={(e) => { if (e.key === 'ArrowRight') onSeekBy(5); if (e.key === 'ArrowLeft') onSeekBy(-5); }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowRight') onSeekBy(5);
+          if (e.key === 'ArrowLeft') onSeekBy(-5);
+          if (e.key === 'Home') onSeek(0);
+          if (e.key === 'End') onSeek(1);
+        }}
       >
         <i style={{ width: pct + '%' }} />
       </div>
@@ -32,7 +37,7 @@ export function Seek({ cur, dur, onSeek, onSeekBy, under = false }: any) {
   );
 }
 
-function Controls({ playing, shuffle, repeat, onToggle, onPrev, onNext, onShuffle, onRepeat }: any) {
+export function Controls({ playing, shuffle, repeat, onToggle, onPrev, onNext, onShuffle, onRepeat }: any) {
   return (
     <div className="ctl">
       <button className={'cb' + (shuffle ? ' on' : '')} onClick={onShuffle} aria-label="Shuffle" aria-pressed={shuffle}><Icon n="shuffle" size={20} /></button>
@@ -44,86 +49,53 @@ function Controls({ playing, shuffle, repeat, onToggle, onPrev, onNext, onShuffl
   );
 }
 
-/* ---------- Bottom player bar (desktop) + full screen player (phone) ---------- */
+/* ---------- Bottom player bar (desktop) ---------- */
 export default function Player(p: any) {
-  const { track, playing, cur, dur, liked, vol, open, panel } = p;
+  const { track, playing, cur, dur, liked, vol, panel } = p;
   return (
-    <>
-      <footer className={'pbar' + (playing ? ' on' : '')} aria-label="Player">
-        <div className="pl">
-          {track ? (
-            <>
-              <button className="pl-cover" onClick={p.onOpenNow} aria-label="Open Now playing" title="Open Now playing">
-                <img src={track.thumb} alt="" /><span className="pl-exp"><Icon n="expand" size={18} /></span>
-              </button>
-              <div className="info">
-                <b title={track.title}>{track.title}</b>
-                <span>{track.artist}</span>
-              </div>
-              <button className={'ib heart' + (liked ? ' on' : '')} onClick={p.onLike} aria-label={liked ? 'Remove from Liked' : 'Add to Liked'} aria-pressed={liked}>
-                <Icon n={liked ? 'check' : 'plus'} size={18} />
-              </button>
-            </>
-          ) : (
-            <span className="mute">Search for a song to start vibing</span>
-          )}
-        </div>
-
-        <div className="pc">
-          <Controls {...p} />
-          <Seek cur={cur} dur={dur} onSeek={p.onSeek} onSeekBy={p.onSeekBy} />
-        </div>
-
-        <div className="pr">
-          <button className={'ib' + (panel === 'now' ? ' act' : '')} onClick={() => p.onPanel('now')} aria-label="Now playing view" aria-pressed={panel === 'now'}><Icon n="nowview" size={18} /></button>
-          <button className={'ib' + (panel === 'lyrics' ? ' act' : '')} onClick={() => p.onPanel('lyrics')} aria-label="Lyrics" aria-pressed={panel === 'lyrics'}><Icon n="mic" size={18} /></button>
-          <button className={'ib' + (panel === 'queue' ? ' act' : '')} onClick={() => p.onPanel('queue')} aria-label="Queue" aria-pressed={panel === 'queue'}><Icon n="queue" size={18} /></button>
-          <button className="ib" onClick={p.onMute} aria-label={vol === 0 ? 'Unmute' : 'Mute'}><Icon n={vol === 0 ? 'mute' : 'vol'} size={18} /></button>
-          <input
-            className="vol"
-            type="range"
-            min={0}
-            max={100}
-            value={vol}
-            style={{ ['--v' as any]: vol + '%' }}
-            onChange={(e) => p.onVol(+e.target.value)}
-            aria-label="Volume"
-          />
-          <button className="ib" onClick={p.onFull} aria-label="Full screen"><Icon n="full" size={18} /></button>
-        </div>
-      </footer>
-
-      {/* phone: full screen now playing */}
-      <section className={'sheet' + (open ? ' open' : '') + (playing ? ' on' : '')} aria-label="Now playing">
-        <div className="sheet-in">
-          <div className="sheet-top">
-            <button className="ib" onClick={p.onClose} aria-label="Close player"><Icon n="down" size={26} /></button>
-            <span>Now playing</span>
-            <button className="ib" onClick={p.onMore} aria-label="Song options"><Icon n="more" size={22} /></button>
-          </div>
-          <div className="cover-wrap">
-            <CdPlayer track={track} playing={playing} cur={cur} dur={dur} no={p.no} buttons={false} />
-          </div>
-          <div className="meta">
-            <div>
-              <h2 title={track?.title}>{track?.title || 'Nothing playing'}</h2>
-              <p>{track?.artist || 'Search for a song to drop the needle.'}</p>
+    <footer className={'pbar' + (playing ? ' on' : '')} aria-label="Player">
+      <div className="pl">
+        {track ? (
+          <>
+            <button className="pl-cover" onClick={p.onOpenNow} aria-label="Open Now playing" title="Open Now playing">
+              <img src={track.thumb} alt="" width={56} height={56} /><span className="pl-exp"><Icon n="expand" size={18} /></span>
+            </button>
+            <div className="info">
+              <b title={track.title}>{track.title}</b>
+              <span>{track.artist}</span>
             </div>
-            {track && (
-              <button className={'ib heart' + (liked ? ' on' : '')} onClick={p.onLike} aria-label={liked ? 'Remove from Liked' : 'Add to Liked'} aria-pressed={liked}>
-                <Icon n="heart" solid={liked} size={26} />
-              </button>
-            )}
-          </div>
-          <Seek cur={cur} dur={dur} onSeek={p.onSeek} onSeekBy={p.onSeekBy} under />
-          <Controls {...p} />
-          <div className="sheet-foot">
-            <button className="ib" onClick={p.onLyrics} aria-label="Lyrics"><Icon n="lyrics" size={22} /></button>
-            <button className="ib" onClick={p.onQueue} aria-label="Queue"><Icon n="queue" size={22} /></button>
-          </div>
-        </div>
-      </section>
-    </>
+            <button className={'ib heart' + (liked ? ' on' : '')} onClick={p.onLike} aria-label={liked ? 'Remove from Liked' : 'Add to Liked'} aria-pressed={liked}>
+              <Icon n={liked ? 'check' : 'plus'} size={18} />
+            </button>
+          </>
+        ) : (
+          <span className="mute">Search for a song to start vibing</span>
+        )}
+      </div>
+
+      <div className="pc">
+        <Controls {...p} />
+        <Seek cur={cur} dur={dur} onSeek={p.onSeek} onSeekBy={p.onSeekBy} />
+      </div>
+
+      <div className="pr">
+        <button className={'ib' + (panel === 'now' ? ' act' : '')} onClick={() => p.onPanel('now')} aria-label="Now playing view" aria-pressed={panel === 'now'}><Icon n="nowview" size={18} /></button>
+        <button className={'ib' + (panel === 'lyrics' ? ' act' : '')} onClick={() => p.onPanel('lyrics')} aria-label="Lyrics" aria-pressed={panel === 'lyrics'}><Icon n="mic" size={18} /></button>
+        <button className={'ib' + (panel === 'queue' ? ' act' : '')} onClick={() => p.onPanel('queue')} aria-label="Queue" aria-pressed={panel === 'queue'}><Icon n="queue" size={18} /></button>
+        <button className="ib" onClick={p.onMute} aria-label={vol === 0 ? 'Unmute' : 'Mute'}><Icon n={vol === 0 ? 'mute' : 'vol'} size={18} /></button>
+        <input
+          className="vol"
+          type="range"
+          min={0}
+          max={100}
+          value={vol}
+          style={{ ['--v' as any]: vol + '%' }}
+          onChange={(e) => p.onVol(+e.target.value)}
+          aria-label="Volume"
+          aria-valuetext={`Volume ${vol} percent`}
+        />
+        <button className="ib full-btn" onClick={p.onFull} aria-label="Full screen"><Icon n="full" size={18} /></button>
+      </div>
+    </footer>
   );
 }
-
