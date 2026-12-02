@@ -21,6 +21,7 @@ const NAV = [
 ];
 const TABBAR = ['Home', 'Liked', 'Lists', 'Queue'];
 
+type Recent = { k: 't'; t: T } | { k: 'q'; q: string };
 type Ctx = 'search' | 'queue' | 'liked' | 'list';
 type Panel = 'now' | 'lyrics' | 'queue' | null;
 
@@ -37,7 +38,9 @@ const coverOf = (p: any) => p.cover || p.first_thumb || null;
 
 export default function App({ user, onUser, onLogout }: { user: any; onUser: (u: any) => void; onLogout: () => void }) {
   const [tab, setTab] = useState('Home');
-  const [q, setQ] = useState(''); const [results, setResults] = useState<T[]>([]); const [busy, setBusy] = useState(false);
+  const [q, setQ] = useState(''); const [pq, setPq] = useState(''); const [results, setResults] = useState<T[]>([]); const [busy, setBusy] = useState(false);
+  const [sugg, setSugg] = useState<T[]>([]); const [sBusy, setSBusy] = useState(false); const [focus, setFocus] = useState(false); const [hi, setHi] = useState(-1);
+  const [recents, setRecents] = useState<Recent[]>([]); const gmid = useRef<HTMLDivElement>(null); const sseq = useRef(0);
   const [queue, setQueue] = useState<T[]>([]); const [idx, setIdx] = useState(0);
   const [playing, setPlaying] = useState(false); const [cur, setCur] = useState(0); const [dur, setDur] = useState(0);
   const [shuffle, setShuffle] = useState(false); const [repeat, setRepeat] = useState(false);
@@ -62,7 +65,7 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
 
   const say = (m: string) => { setToast(m); clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(''), 2400); };
   const liked = (id: string) => likes.some((l) => l.id === id);
-  const go_tab = (k: string) => { setTab(k); setOpen(null); setMore(false); if (k !== 'Search') { setQ(''); setSearched(false); } stage.current?.scrollTo({ top: 0 }); };
+  const go_tab = (k: string) => { setTab(k); setOpen(null); setMore(false); if (k !== 'Search') { setQ(''); setPq(''); setSearched(false); } stage.current?.scrollTo({ top: 0 }); };
 
   const loadLists = useCallback(async () => setLists((await api('/api/playlists')).playlists || []), []);
   useEffect(() => {
@@ -172,21 +175,64 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
   useEffect(() => { try { localStorage.setItem('vh_vol', String(vol)); } catch {} }, [vol]);
   useEffect(() => { if (ready) yt.current?.setVolume?.(vol); }, [vol, ready, track?.id, bump]);
 
-  // live search: results update while you type, stale answers are thrown away
+  // results page: only loads after Enter / Go (or a tap on a suggestion row "Search for ...")
   useEffect(() => {
-    const text = q.trim();
+    const text = pq.trim();
     if (!text) { setResults([]); setBusy(false); return; }
     const my = ++seq.current; setBusy(true);
-    const h = setTimeout(async () => {
+    (async () => {
       let d = await api('/api/search?q=' + encodeURIComponent(text));
       if (d.error && my === seq.current) d = await api('/api/search?q=' + encodeURIComponent(text)); // one quiet retry
       if (my !== seq.current) return;
       setBusy(false);
       if (d.error) say(d.error); else setResults(d.tracks || []);
+    })();
+  }, [pq]); // eslint-disable-line
+
+  // drop-down under the search box: quick suggestions while you type
+  useEffect(() => {
+    const text = q.trim();
+    if (!text) { setSugg([]); setSBusy(false); return; }
+    const my = ++sseq.current; setSBusy(true);
+    const h = setTimeout(async () => {
+      const d = await api('/api/search?q=' + encodeURIComponent(text));
+      if (my !== sseq.current) return;
+      setSBusy(false); setSugg(d.error ? [] : (d.tracks || []).slice(0, 6));
     }, 200);
     return () => clearTimeout(h);
   }, [q]);
-  const typeIn = (v: string) => { setQ(v); if (v.trim()) { setSearched(true); if (tab !== 'Search') { setTab('Search'); setOpen(null); setMore(false); stage.current?.scrollTo({ top: 0 }); } } else { setSearched(false); if (tab === 'Search') setTab('Home'); } };
+
+  // recent searches (kept in this browser)
+  useEffect(() => { try { setRecents(JSON.parse(localStorage.getItem('vh_recent') || '[]')); } catch {} }, []);
+  const saveRecents = (r: Recent[]) => { setRecents(r); try { localStorage.setItem('vh_recent', JSON.stringify(r)); } catch {} };
+  const sameR = (a: Recent, b: Recent) => (a.k === 't' && b.k === 't' ? a.t.id === b.t.id : a.k === 'q' && b.k === 'q' && a.q.toLowerCase() === b.q.toLowerCase());
+  const addRecent = (r: Recent) => saveRecents([r, ...recents.filter((x) => !sameR(x, r))].slice(0, 12));
+  useEffect(() => { // close the drop-down when you click elsewhere
+    const h = (e: MouseEvent) => { if (gmid.current && !gmid.current.contains(e.target as Node)) setFocus(false); };
+    document.addEventListener('mousedown', h); return () => document.removeEventListener('mousedown', h);
+  }, []);
+
+  const typeIn = (v: string) => { setQ(v); setFocus(true); setHi(-1); };
+  /** Enter / Go: open the results page */
+  const submit = (text = q) => {
+    const t = text.trim(); if (!t) return;
+    setQ(t); setPq(t); setSearched(true); setFocus(false); setHi(-1); searchEl.current?.blur();
+    setTab('Search'); setOpen(null); setMore(false); stage.current?.scrollTo({ top: 0 });
+    addRecent({ k: 'q', q: t });
+  };
+  const dropItems: Recent[] = q.trim() ? [{ k: 'q', q: q.trim() }, ...sugg.map((t) => ({ k: 't' as const, t }))] : recents;
+  const pickItem = (it: Recent) => {
+    if (it.k === 'q') return submit(it.q);
+    const list = q.trim() ? sugg : [it.t]; const i = Math.max(0, list.findIndex((x) => x.id === it.t.id));
+    addRecent(it); setFocus(false); searchEl.current?.blur();
+    playNow(list, i, q.trim() ? `Search "${q.trim()}"` : 'Search');
+  };
+  const onSearchKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') { setFocus(false); searchEl.current?.blur(); }
+    else if (e.key === 'ArrowDown' && dropItems.length) { e.preventDefault(); setFocus(true); setHi((h) => (h + 1) % dropItems.length); }
+    else if (e.key === 'ArrowUp' && dropItems.length) { e.preventDefault(); setHi((h) => (h <= 0 ? dropItems.length - 1 : h - 1)); }
+    else if (e.key === 'Enter' && hi >= 0 && dropItems[hi]) { e.preventDefault(); pickItem(dropItems[hi]); }
+  };
 
   // autoplay: keep the whole "up next" list loaded ahead of time, so it is all there when a song ends
   const fill = useCallback(async (): Promise<number> => {
@@ -259,7 +305,7 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
   const logout = async () => { await api('/api/auth/logout', 'POST'); onLogout(); };
   const mute = () => { if (vol > 0) { lastVol.current = vol; setVol(0); } else setVol(lastVol.current || 80); };
   const focusSearch = () => searchEl.current?.focus();
-  const openFromLib = (id: number) => { setQ(''); setSearched(false); setTab('Lists'); setMore(false); stage.current?.scrollTo({ top: 0 }); openList(id); };
+  const openFromLib = (id: number) => { setQ(''); setPq(''); setSearched(false); setTab('Lists'); setMore(false); stage.current?.scrollTo({ top: 0 }); openList(id); };
   const seekTo = (s: number) => { if (track) { yt.current?.seekTo(s, true); setCur(s); } };
   const onPanel = (m: 'now' | 'lyrics' | 'queue') => {
     if (mob) { if (m === 'now') setSheet(true); else go_tab(m === 'lyrics' ? 'Lyrics' : 'Queue'); return; }
@@ -287,7 +333,7 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
   /* ---------- pieces ---------- */
   const renderRow = (t: T, i: number, ctx: Ctx, key: any, dated = false) => {
     const isCur = track?.id === t.id;
-    const play = () => (ctx === 'search' ? playNow(results, i, q.trim() ? `Search "${q.trim()}"` : 'Search') : ctx === 'liked' ? playNow(likes, i, 'Liked Songs') : playNow(open.tracks, i, open.name));
+    const play = () => (ctx === 'search' ? playNow(results, i, pq.trim() ? `Search "${pq.trim()}"` : 'Search') : ctx === 'liked' ? playNow(likes, i, 'Liked Songs') : playNow(open.tracks, i, open.name));
     return (
       <div key={key} className={'row' + (dated ? ' dated' : '') + (isCur ? ' cur' : '')} style={{ ['--i' as any]: Math.min(i, 14) }}>
         <button className="num" onClick={play} aria-label={`Play ${t.title}`}>
@@ -325,13 +371,30 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
       {/* top bar: small logo, home, live search, account */}
       <header className="gtop">
         <button className="glogo" onClick={() => go_tab('Home')} aria-label="Vibe Hai home"><img src="/logo-wordmark.png" alt="Vibe Hai" /></button>
-        <div className="gmid">
+        <div className="gmid" ref={gmid}>
           <button className={'homebtn' + (tab === 'Home' ? ' on' : '')} onClick={() => go_tab('Home')} aria-label="Home"><Icon n="home" size={24} solid={tab === 'Home'} /></button>
-          <form className="sbox" onSubmit={(e) => { e.preventDefault(); searchEl.current?.blur(); }} role="search">
+          <form className="sbox" onSubmit={(e) => { e.preventDefault(); submit(); }} role="search">
             <Icon n="search" size={22} />
-            <input ref={searchEl} placeholder="What do you want to play?" value={q} onChange={(e) => typeIn(e.target.value)} aria-label="Search" enterKeyHint="search" autoComplete="off" spellCheck={false} />
+            <input ref={searchEl} placeholder="What do you want to play?" value={q} onChange={(e) => typeIn(e.target.value)} onFocus={() => setFocus(true)} onKeyDown={onSearchKey}
+              aria-label="Search" aria-expanded={focus && dropItems.length > 0} aria-controls="sdrop" enterKeyHint="search" autoComplete="off" spellCheck={false} />
             {q && <button type="button" className="ib bare" onClick={() => { typeIn(''); searchEl.current?.focus(); }} aria-label="Clear search"><Icon n="x" size={18} /></button>}
           </form>
+          {focus && (dropItems.length > 0 || sBusy) && (
+            <div className="sdrop" id="sdrop" role="listbox" aria-label={q.trim() ? 'Suggestions' : 'Recent searches'}>
+              {!q.trim() && <h4>Recent searches</h4>}
+              {dropItems.map((it, n) => (
+                <div key={it.k === 't' ? 't' + it.t.id : 'q' + it.q} className={'sdrop-i' + (hi === n ? ' hi' : '')} role="option" aria-selected={hi === n} onMouseEnter={() => setHi(n)} onClick={() => pickItem(it)}>
+                  {it.k === 't' ? <img src={it.t.thumb} alt="" loading="lazy" /> : <span className="sq"><Icon n="search" size={20} /></span>}
+                  <div className="info">
+                    {it.k === 't' ? <><b>{it.t.title}</b><span>Song &middot; {it.t.artist}</span></> : <><b>{q.trim() ? <>Search for &ldquo;{it.q}&rdquo;</> : it.q}</b><span>{q.trim() ? 'Press Enter to see all results' : 'Search'}</span></>}
+                  </div>
+                  {!q.trim() ? <button type="button" className="ib rm" onClick={(e) => { e.stopPropagation(); saveRecents(recents.filter((x) => !sameR(x, it))); }} aria-label="Remove from recent searches"><Icon n="x" size={16} /></button> : <span />}
+                </div>
+              ))}
+              {q.trim() && sBusy && <p className="mute small sdrop-note">Searching...</p>}
+              {!q.trim() && recents.length > 0 && <button type="button" className="sdrop-clear" onClick={() => saveRecents([])}>Clear recent searches</button>}
+            </div>
+          )}
         </div>
         <button className={'av' + avCls} style={avImg} onClick={() => setMore(true)} aria-label="Account and more">{!user.avatar && initial}</button>
       </header>
@@ -372,7 +435,7 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
         <div className="view" key={tab + (open ? open.id : '')}>
           {tab === 'Home' && <>
             <h1 className="title">{hello}</h1>
-            <div className="chips">{CATS.map((c) => <button key={c} className="chip" onClick={() => { typeIn(c + ' songs'); }}>{c}</button>)}</div>
+            <div className="chips">{CATS.map((c) => <button key={c} className="chip" onClick={() => submit(c + ' songs')}>{c}</button>)}</div>
             <div className="quick">
               <button onClick={() => go_tab('Liked')}><span className="cv liked"><Icon n="heart" solid size={22} /></span><b>Liked Songs</b></button>
               {lists.slice(0, 7).map((p) => (
@@ -400,7 +463,7 @@ export default function App({ user, onUser, onLogout }: { user: any; onUser: (u:
 
           {tab === 'Search' && <>
             <div className="sec-row"><h2 className="sec">Songs</h2>{busy && <span className="mute small">Searching...</span>}</div>
-            {searched && !busy && !results.length && <Empty title={`No results for "${q.trim()}"`} body="Try the song name with the artist, the way you would say it out loud." />}
+            {searched && !busy && !results.length && <Empty title={`No results for "${pq.trim()}"`} body="Try the song name with the artist, the way you would say it out loud." />}
             {results.length > 0 && <>{head()}{results.map((t, i) => renderRow(t, i, 'search', t.id))}</>}
           </>}
 
