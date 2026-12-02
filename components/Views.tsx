@@ -1,18 +1,64 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from './Icon';
 import { api, MAX_LIST, type T } from '@/lib/types';
 
-/* ---------- Dialog (centered on desktop, bottom sheet on phones) ---------- */
-export function Dialog({ onClose, title, children }: any) {
+/* ---------- Dialog = smart drop-down ----------
+   Every pop-up opens as a drop-down right under the button that opened it. It flips above
+   when there is no room below, slides sideways to stay on screen, shrinks + scrolls if the
+   screen is short, grows out of the button (animated), and closes with a short fade. */
+let anchor: { l: number; t: number; r: number; b: number } | null = null;
+if (typeof document !== 'undefined' && !(window as any).__vhAnchor) {
+  (window as any).__vhAnchor = true;
+  document.addEventListener('click', (e) => {
+    const el = (e.target as HTMLElement | null)?.closest?.('button,[role="button"],a') as HTMLElement | null;
+    if (!el || el.closest('.dd')) return; // clicks inside an open drop-down keep the original spot
+    const r = el.getBoundingClientRect();
+    anchor = r.width || r.height ? { l: r.left, t: r.top, r: r.right, b: r.bottom } : null;
+  }, true);
+}
+
+const GAP = 6, EDGE = 8;
+export function Dialog({ onClose, title, children, wide }: any) {
+  const box = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; maxH: number; origin: string; up: boolean } | null>(null);
+  const [out, setOut] = useState(false);
+  const a = useRef(anchor); // spot captured when this drop-down opened
+
+  const close = useCallback(() => { if (out) return; setOut(true); setTimeout(onClose, 130); }, [onClose, out]);
+
+  const place = useCallback(() => {
+    const el = box.current; if (!el) return;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const w = el.offsetWidth, h = el.scrollHeight;
+    const an = a.current;
+    if (!an) { // no button to hang from: drop from the top centre
+      const top = Math.max(EDGE, Math.min(80, vh - h - EDGE));
+      return setPos({ left: Math.max(EDGE, (vw - w) / 2), top, maxH: vh - top - EDGE, origin: '50% 0', up: false });
+    }
+    const below = vh - an.b - GAP - EDGE, above = an.t - GAP - EDGE;
+    const up = h > below && above > below; // flip only when it helps
+    const room = Math.max(120, up ? above : below);
+    const hh = Math.min(h, room);
+    let left = an.l; if (left + w > vw - EDGE) left = an.r - w; // line up with the right edge instead
+    left = Math.max(EDGE, Math.min(left, vw - w - EDGE));
+    const top = up ? an.t - GAP - hh : an.b + GAP;
+    const ox = Math.max(0, Math.min(w, (an.l + an.r) / 2 - left));
+    setPos({ left, top, maxH: room, origin: `${ox}px ${up ? '100%' : '0'}`, up });
+  }, []);
+
+  useLayoutEffect(() => { place(); }, [place]);
   useEffect(() => {
-    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, [onClose]);
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    const scroll = (e: Event) => { const t = e.target as HTMLElement; if (box.current?.contains(t as Node) || t?.classList?.contains?.('lyr')) return; close(); };
+    window.addEventListener('keydown', key); window.addEventListener('resize', place); window.addEventListener('scroll', scroll, true);
+    return () => { window.removeEventListener('keydown', key); window.removeEventListener('resize', place); window.removeEventListener('scroll', scroll, true); };
+  }, [close, place]);
+
   return (
-    <div className="scrim" onMouseDown={onClose}>
-      <div className="dialog" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => e.stopPropagation()}>
+    <div className="scrim" onMouseDown={close}>
+      <div ref={box} className={'dialog dd' + (wide ? ' wide' : '') + (out ? ' out' : '') + (pos?.up ? ' up' : '')} role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()}
+        style={pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxH, transformOrigin: pos.origin } : { left: 0, top: 0, visibility: 'hidden' }}>
         {children}
       </div>
     </div>
@@ -45,7 +91,7 @@ export function Editor({ init, close, saved }: any) {
     saved();
   };
   return (
-    <Dialog onClose={close} title={init.id ? 'Edit playlist' : 'New playlist'}>
+    <Dialog wide onClose={close} title={init.id ? 'Edit playlist' : 'New playlist'}>
       <h3 className="dlg-title">{init.id ? 'Edit playlist' : 'New playlist'}</h3>
       <label className="field">
         <span>Name</span>

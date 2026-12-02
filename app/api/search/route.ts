@@ -1,4 +1,6 @@
 import { searchYT } from '@/lib/music'; import { getUserId, json, unauth } from '@/lib/auth';
+export const maxDuration = 30;
+export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   if (!(await getUserId())) return unauth();
   const q = new URL(req.url).searchParams.get('q')?.trim().slice(0, 120);

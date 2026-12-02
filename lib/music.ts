@@ -2,17 +2,78 @@ import YouTube from 'youtube-sr';
 export type Track = { id: string; title: string; artist: string; thumb: string; duration: number };
 export type Line = { t: number; s: string };
 
-/* ---------------- search (with a small cache so typing feels instant) ---------------- */
+/* ---------------- search ----------------
+   Servers (Vercel etc.) often get a consent page or a block from YouTube, which made
+   some searches fail. So: try youtube-sr (with a consent cookie), retry once, then fall
+   back to calling YouTube's own search endpoint directly, then to public Invidious mirrors. */
 const cache = new Map<string, { at: number; v: Track[] }>();
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+const HEAD = { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9', Cookie: 'SOCS=CAI; CONSENT=YES+1' };
+
+const withTimeout = async <V,>(fn: (signal: AbortSignal) => Promise<V>, ms = 7000): Promise<V> => {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
+  try { return await fn(ctl.signal); } finally { clearTimeout(t); }
+};
+const secs = (txt?: string) => (txt || '').split(':').reverse().reduce((a, p, i) => a + (parseInt(p, 10) || 0) * 60 ** i, 0);
+const thumbOf = (id: string) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+
+async function viaSr(q: string, limit: number): Promise<Track[]> {
+  const r = await withTimeout((signal) => YouTube.search(q, { limit, type: 'video', requestOptions: { headers: HEAD, signal } as any }), 8000);
+  return r.filter((x) => x.id).map((x) => ({
+    id: x.id as string, title: x.title || '', artist: x.channel?.name || '',
+    thumb: x.thumbnail?.url || thumbOf(x.id as string), duration: Math.round((x.duration || 0) / 1000),
+  }));
+}
+
+async function viaInnerTube(q: string, limit: number): Promise<Track[]> {
+  const j: any = await withTimeout(async (signal) => {
+    const r = await fetch('https://www.youtube.com/youtubei/v1/search?prettyPrint=false', {
+      method: 'POST', signal, headers: { ...HEAD, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ context: { client: { clientName: 'WEB', clientVersion: '2.20240612.01.00', hl: 'en', gl: 'IN' } }, query: q, params: 'EgIQAQ%3D%3D' }),
+    });
+    if (!r.ok) throw new Error('innertube ' + r.status);
+    return r.json();
+  });
+  const out: Track[] = [];
+  const sections = j?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents || [];
+  for (const sec of sections) for (const it of sec?.itemSectionRenderer?.contents || []) {
+    const v = it?.videoRenderer; if (!v?.videoId) continue;
+    out.push({
+      id: v.videoId, title: (v.title?.runs || []).map((r: any) => r.text).join('') || v.title?.simpleText || '',
+      artist: v.ownerText?.runs?.[0]?.text || v.longBylineText?.runs?.[0]?.text || '',
+      thumb: thumbOf(v.videoId), duration: secs(v.lengthText?.simpleText),
+    });
+    if (out.length >= limit) return out;
+  }
+  return out;
+}
+
+const MIRRORS = ['https://inv.nadeko.net', 'https://yewtu.be', 'https://invidious.nerdvpn.de'];
+async function viaMirrors(q: string, limit: number): Promise<Track[]> {
+  for (const base of MIRRORS) {
+    try {
+      const a: any[] = await withTimeout(async (signal) => {
+        const r = await fetch(`${base}/api/v1/search?type=video&q=${encodeURIComponent(q)}`, { signal, headers: { 'User-Agent': UA } });
+        if (!r.ok) throw new Error('mirror ' + r.status); return r.json();
+      }, 5000);
+      const v = (Array.isArray(a) ? a : []).filter((x) => x?.videoId).slice(0, limit)
+        .map((x) => ({ id: x.videoId, title: x.title || '', artist: x.author || '', thumb: thumbOf(x.videoId), duration: x.lengthSeconds || 0 }));
+      if (v.length) return v;
+    } catch { /* try the next mirror */ }
+  }
+  return [];
+}
+
 export async function searchYT(q: string, limit = 15): Promise<Track[]> {
   const key = `${limit}:${q.toLowerCase()}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < 5 * 60_000) return hit.v;
-  const r = await YouTube.search(q, { limit, type: 'video' });
-  const v = r.filter((x) => x.id).map((x) => ({
-    id: x.id as string, title: x.title || '', artist: x.channel?.name || '',
-    thumb: x.thumbnail?.url || `https://i.ytimg.com/vi/${x.id}/mqdefault.jpg`, duration: Math.round((x.duration || 0) / 1000),
-  }));
+  let v: Track[] = [];
+  for (const attempt of [() => viaSr(q, limit), () => viaSr(q, limit), () => viaInnerTube(q, limit), () => viaMirrors(q, limit)]) {
+    try { v = await attempt(); } catch { v = []; }
+    if (v.length) break;
+  }
+  if (!v.length) throw new Error('search failed');
   if (cache.size > 300) cache.clear();
   cache.set(key, { at: Date.now(), v });
   return v;

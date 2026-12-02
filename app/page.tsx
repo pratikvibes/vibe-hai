@@ -10,5 +10,5 @@ export default function Page() {
     fetch('/api/auth/me').then((r) => r.json()).then((d) => setUser(d.user)).catch(() => setUser(null));
   }, []);
   if (user === undefined) return <div className="boot"><Logo kind="mark" reveal /></div>;
-  return user ? <App user={user} onLogout={() => setUser(null)} /> : <Auth onAuth={setUser} />;
+  return user ? <App user={user} onUser={setUser} onLogout={() => setUser(null)} /> : <Auth onAuth={setUser} />;
 }

@@ -9,5 +9,5 @@ export async function POST(req: Request) {
   if (dup.length) return json({ error: 'Email or username already taken' }, 409);
   const r = await sql`INSERT INTO users(email,username,password_hash) VALUES(${e},${u},${await hash(password)}) RETURNING id`;
   await startSession(r[0].id);
-  return json({ ok: true, user: { id: r[0].id, username: u, email: e } });
+  return json({ ok: true, user: { id: r[0].id, username: u, email: e, avatar: null, display_name: null } });
 }

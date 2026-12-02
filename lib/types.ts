@@ -6,9 +6,11 @@ export type Lyr = { lines: Line[] | null; plain: string | null } | null;
 export const MAX_LIST = 500;
 
 export async function api(url: string, method = 'GET', body?: any) {
-  const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
-  if (r.status === 401 && !url.startsWith('/api/auth/')) { window.location.reload(); return { error: 'Please log in' } as any; }
-  return r.json();
+  try {
+    const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    if (r.status === 401 && !url.startsWith('/api/auth/')) { window.location.reload(); return { error: 'Please log in' } as any; }
+    return await r.json();
+  } catch { return { error: 'Network problem, try again' } as any; }
 }
 
 export const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -23,8 +25,10 @@ export function ago(iso?: string) {
   const y = Math.floor(d / 365); return `${y} ${y === 1 ? 'year' : 'years'} ago`;
 }
 
-export function total(tracks: T[]) {
-  const s = tracks.reduce((a, t) => a + (t.duration || 0), 0);
+/** 3725 -> "1 hr 2 min", 200 -> "3 min 20 sec" (like Spotify) */
+export function totalSecs(s: number) {
+  s = Math.max(0, Math.round(s || 0));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
   return h ? `${h} hr ${m} min` : `${m} min ${s % 60} sec`;
 }
+export function total(tracks: T[]) { return totalSecs(tracks.reduce((a, t) => a + (t.duration || 0), 0)); }

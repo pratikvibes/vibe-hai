@@ -112,12 +112,13 @@ export function LyricsPanel({ track, lyr, cur, offset, setOffset, onSeek, onClos
 }
 
 /* ---------- right panel / page: Queue ---------- */
-export function QueuePanel({ queue, idx, playing, loading, onGo, onMove, onRemove, onClear, onMore, onClose }: any) {
+export function QueuePanel({ queue, idx, playing, loading, ctxName, onGo, onMove, onRemove, onClear, onMore, onClose }: any) {
   const [over, setOver] = useState<number | null>(null);
   const from = useRef<number | null>(null);
   const cur: T | undefined = queue[idx];
   const rest = queue.map((t: T, i: number) => ({ t, i })).filter((x: any) => x.i > idx);
   const mine = rest.filter((x: any) => !x.t.auto);
+  const from_ = (ctxName || '').trim() || 'Your queue';
   const auto = rest.filter((x: any) => x.t.auto);
 
   const row = ({ t, i }: { t: T; i: number }) => (
@@ -145,11 +146,11 @@ export function QueuePanel({ queue, idx, playing, loading, onGo, onMove, onRemov
           </div>
         </>)}
         {mine.length > 0 && (<>
-          <div className="qh-row"><h4 className="qh">Next in queue</h4><button className="qclear" onClick={onClear}>Clear queue</button></div>
+          <div className="qh-row"><h4 className="qh">Next from: {from_}</h4><button className="qclear" onClick={onClear}>Clear queue</button></div>
           {mine.map(row)}
         </>)}
         {auto.length > 0 && (<>
-          <h4 className="qh">Autoplay<span> &middot; based on what you play</span></h4>
+          <h4 className="qh">Next from: Autoplay<span> &middot; based on what you play</span></h4>
           {auto.map(row)}
         </>)}
         {!cur && <div className="dock-empty"><img src="/logo-icon.png" alt="" /><p>Your queue is empty. Search for a song or play a playlist.</p></div>}
