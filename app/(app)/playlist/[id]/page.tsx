@@ -38,15 +38,15 @@ export default function PlaylistPage() {
         </div>
       </div>
       <div className="action-row">
-        <button className="playbig" disabled={!n} onClick={() => playNow(pl.tracks, 0, pl.name)} aria-label="Play all"><Icon n="play" solid size={26} /></button>
-        <button className="ib lg" disabled={!n} onClick={() => { setShuffle(true); playNow(pl.tracks, Math.floor(Math.random() * n), pl.name); }} aria-label="Shuffle play"><Icon n="shuffle" size={26} /></button>
+        <button className="playbig" disabled={!n} onClick={() => playNow(pl.tracks, 0, pl.name, true)} aria-label="Play all"><Icon n="play" solid size={26} /></button>
+        <button className="ib lg" disabled={!n} onClick={() => { setShuffle(true); playNow(pl.tracks, Math.floor(Math.random() * n), pl.name, true); }} aria-label="Shuffle play"><Icon n="shuffle" size={26} /></button>
         <button className="ib lg" onClick={() => setLm(true)} aria-label="Playlist options"><Icon n="more" size={26} /></button>
       </div>
       <div className="pills">
         <button className="pill" onClick={add}><Icon n="plus" size={16} />Add</button>
         <button className="pill" onClick={() => editList(pl)}><Icon n="edit" size={16} />Name &amp; details</button>
       </div>
-      {n > 0 && <><THead dated />{pl.tracks.map((t: T, i: number) => <Row key={t.row} t={t} i={i} ctx="list" dated onPlay={() => playNow(pl.tracks, i, pl.name)} />)}</>}
+      {n > 0 && <><THead dated />{pl.tracks.map((t: T, i: number) => <Row key={t.row} t={t} i={i} ctx="list" dated onPlay={() => playNow(pl.tracks, i, pl.name, true)} />)}</>}
       {!n && <p className="mute pad">{mob ? 'This playlist is empty. Tap Add to find songs.' : 'This playlist is empty. Search below to add songs.'}</p>}
       {!mob && <AddSongs playlistId={id} full={full} have={new Set(pl.tracks.map((t: T) => t.id))}
         onAdd={async (t) => { const d = await api(`/api/playlists/${id}/tracks`, 'POST', t); if (d.error) return say(d.error); say('Added to playlist'); loadLists(); openList(id); }} />}

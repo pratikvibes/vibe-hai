@@ -30,7 +30,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const A = useApp();
   const router = useRouter();
   const {
-    user, tab, pathname, q, setQ, queue, idx, track, playing, cur, dur, shuffle, setShuffle, repeat, setRepeat, likes, lists, open, setOpen,
+    user, tab, pathname, q, setQ, queue, idx, track, playing, cur, dur, shuffle, setShuffle, repeat, setRepeat, inList, cycleRepeat, likes, lists, open, setOpen,
     pick, setPick, edit, setEdit, del, setDel, lm, setLm, menu, setMenu, more, setMore, lyr, offset, setOffset, toast, vol, setVol, searchEl,
     panel, setPanel, ctxName, mob, autoBusy, online, sheet, stage, liked, go_tab, loadLists, playNow, go, addQ, addNext, move, removeQ, clearQ,
     next, prev, toggle, like, openList, addToList, logout, mute, seekTo, openNow, closeSheet, onPanel, full, newList, editList, say,
@@ -222,7 +222,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <Player
         loading={!A.qLoaded} track={track} no={idx + 1} playing={playing} cur={cur} dur={dur} shuffle={shuffle} repeat={repeat} liked={track ? liked(track.id) : false} vol={vol} panel={panel}
         open={sheet} onClose={closeSheet} onToggle={toggle} onPrev={prev} onNext={() => next()}
-        onShuffle={() => setShuffle(!shuffle)} onRepeat={() => setRepeat(!repeat)} onLike={() => track && like(track)}
+        onShuffle={() => setShuffle(!shuffle)} onRepeat={cycleRepeat} onLike={() => track && like(track)}
         onSeek={(f: number) => dur && seekTo(f * dur)} onSeekBy={(s: number) => seekTo(Math.max(0, Math.min(dur, cur + s)))}
         onVol={setVol} onMute={mute} onPanel={onPanel} onOpenNow={openNow} onFull={full}
         onLyrics={() => go_tab('Lyrics')} onQueue={() => go_tab('Queue')}
@@ -251,7 +251,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       {A.big && !mob && track && (
         <NowFull track={track} playing={playing} cur={cur} dur={dur} lyr={lyr} offset={offset} liked={liked(track.id)} shuffle={shuffle} repeat={repeat}
-          onClose={A.closeBig} onToggle={toggle} onPrev={prev} onNext={() => next()} onShuffle={() => setShuffle(!shuffle)} onRepeat={() => setRepeat(!repeat)}
+          onClose={A.closeBig} onToggle={toggle} onPrev={prev} onNext={() => next()} onShuffle={() => setShuffle(!shuffle)} onRepeat={cycleRepeat}
           onLike={() => like(track)} onSeek={(f: number) => dur && seekTo(f * dur)} onSeekBy={(sec: number) => seekTo(Math.max(0, Math.min(dur, cur + sec)))} onLyricSeek={seekTo} />
       )}
 

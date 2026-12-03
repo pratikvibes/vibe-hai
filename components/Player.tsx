@@ -47,7 +47,7 @@ export function Controls({ playing, shuffle, repeat, onToggle, onPrev, onNext, o
       <button className="cb skip" onClick={onPrev} aria-label="Previous"><Icon n="prev" solid size={22} /></button>
       <button className="cb main" onClick={onToggle} aria-label={playing ? 'Pause' : 'Play'}><Icon n={playing ? 'pause' : 'play'} solid size={22} /></button>
       <button className="cb skip" onClick={onNext} aria-label="Next"><Icon n="next" solid size={22} /></button>
-      <button className={'cb' + (repeat ? ' on' : '')} onClick={onRepeat} aria-label="Repeat" aria-pressed={repeat}><Icon n="repeat" size={20} /></button>
+      <button className={'cb' + (repeat !== 'off' ? ' on' : '')} onClick={onRepeat} aria-label={repeat === 'one' ? 'Loop this song' : repeat === 'all' ? 'Loop playlist' : 'Loop off'} aria-pressed={repeat !== 'off'}><Icon n={repeat === 'one' ? 'repeat1' : 'repeat'} size={20} /></button>
     </div>
   );
 }

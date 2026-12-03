@@ -105,8 +105,10 @@ export function QueuePanel({ queue, idx, playing, loading, ctxName, onGo, onMove
         <img src={t.thumb} alt="" loading="lazy" /><span className="qp"><Icon n="play" solid size={16} /></span>
       </button>
       <div className="info" onClick={() => onGo(i)}><b>{t.title}</b><span>{t.artist}{t.auto && <em className="sug">Suggested</em>}</span></div>
-      <button className="ib mo" onClick={() => onMore(t, i)} aria-label="Song options"><Icon n="more" size={18} /></button>
-      <button className="ib mo" onClick={() => onRemove(i)} aria-label="Remove from queue"><Icon n="x" size={16} /></button>
+      <div className="qact">
+        <button className="ib mo" onClick={() => onMore(t, i)} aria-label="Song options"><Icon n="more" size={18} /></button>
+        <button className="ib mo" onClick={() => onRemove(i)} aria-label="Remove from queue"><Icon n="x" size={16} /></button>
+      </div>
     </div>
   );
 

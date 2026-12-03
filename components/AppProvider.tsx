@@ -58,7 +58,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   const [q, setQ] = useState('');
   const [queue, setQueue] = useState<T[]>([]); const [idx, setIdx] = useState(0);
   const [playing, setPlaying] = useState(false); const [cur, setCur] = useState(0); const [dur, setDur] = useState(0);
-  const [shuffle, setShuffle] = useState(false); const [repeat, setRepeat] = useState(false);
+  const [shuffle, setShuffle] = useState(false); const [repeat, setRepeat] = useState<'off' | 'all' | 'one'>('off'); const [inList, setInList] = useState(false); // inList: playing from a playlist / Liked Songs
   const [likes, setLikes] = useState<T[]>([]); const [lists, setLists] = useState<any[]>([]); const [open, setOpen] = useState<any>(null);
   const [pick, setPick] = useState<T | null>(null); const [edit, setEdit] = useState<any>(null); const [del, setDel] = useState<any>(null); const [lm, setLm] = useState(false);
   const [menu, setMenu] = useState<{ t: T; i: number; ctx: Ctx } | null>(null); const [more, setMore] = useState(false);
@@ -215,8 +215,9 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   }, [track?.id]); // eslint-disable-line
   const setOffset = (v: number) => { setOffsetState(v); if (track) try { localStorage.setItem('vh_off_' + track.id, String(v)); } catch {} };
 
-  useEffect(() => { try { const v = localStorage.getItem('vh_vol'); if (v !== null) setVol(+v); const c = localStorage.getItem('vh_ctx'); if (c) setCtxName(c); if (localStorage.getItem('vh_auto') === '0') setAutoplayState(false); } catch {} }, []);
+  useEffect(() => { try { const v = localStorage.getItem('vh_vol'); if (v !== null) setVol(+v); const c = localStorage.getItem('vh_ctx'); if (c) setCtxName(c); if (localStorage.getItem('vh_inlist') === '1') setInList(true); const r = localStorage.getItem('vh_rep'); if (r === 'all' || r === 'one') setRepeat(r); if (localStorage.getItem('vh_auto') === '0') setAutoplayState(false); } catch {} }, []);
   useEffect(() => { try { localStorage.setItem('vh_ctx', ctxName); } catch {} }, [ctxName]);
+  useEffect(() => { try { localStorage.setItem('vh_inlist', inList ? '1' : '0'); localStorage.setItem('vh_rep', repeat); } catch {} }, [inList, repeat]);
   useEffect(() => { try { localStorage.setItem('vh_vol', String(vol)); } catch {} }, [vol]);
   useEffect(() => { if (ready) yt.current?.setVolume?.(vol); }, [vol, ready, track?.id, bump]);
 
@@ -238,7 +239,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
     } catch { return 0; } finally { fetching.current = false; setAutoBusy(false); }
   }, []);
   useEffect(() => {
-    if (!loaded.current || !track || repeat || !autoplay) return;
+    if (!loaded.current || !track || repeat === 'all' || !autoplay) return;
     if (queue.length - idx - 1 >= 6) return;
     const key = queue[queue.length - 1]?.id + ':' + queue.length;
     if (tried.current === key) return;
@@ -252,7 +253,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   };
 
   // actions
-  const playNow = (list: T[], i = 0, name = '') => { started.current = true; want.current = true; tried.current = ''; setQueue(list.map((t) => ({ ...t, auto: false }))); setIdx(i); setCtxName(name); setBump((b) => b + 1); };
+  const playNow = (list: T[], i = 0, name = '', isList = false) => { setInList(isList); if (!isList) setRepeat((r) => (r === 'all' ? 'off' : r)); started.current = true; want.current = true; tried.current = ''; setQueue(list.map((t) => ({ ...t, auto: false }))); setIdx(i); setCtxName(name); setBump((b) => b + 1); };
   const go = (i: number) => { started.current = true; want.current = true; setIdx(i); setBump((b) => b + 1); };
   const addQ = (t: T) => {
     if (!queue.length) return playNow([t]);
@@ -268,11 +269,17 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   };
   const removeQ = (i: number) => { const n = queue.filter((_, k) => k !== i); setQueue(n); setIdx(Math.max(0, Math.min(i < idx ? idx - 1 : idx, n.length - 1))); };
   const clearQ = () => setQueue(queue.filter((t, i) => i <= idx || t.auto));
+  // loop: in a playlist  off -> loop playlist -> loop this song -> off;  outside a playlist  off -> loop this song -> off
+  const cycleRepeat = () => {
+    const nx = repeat === 'off' ? (inList ? 'all' : 'one') : repeat === 'all' ? 'one' : 'off';
+    setRepeat(nx); say(nx === 'all' ? 'Looping playlist' : nx === 'one' ? 'Looping this song' : 'Loop off');
+  };
   const next = async (auto = false) => {
-    if (auto && repeat && queue.length === 1) { yt.current.seekTo(0); yt.current.playVideo(); return; }
+    if (auto && repeat === 'one') { want.current = true; yt.current.seekTo(0, true); yt.current.playVideo(); return; }
     if (shuffle && queue.length > 1) { let n = idx; while (n === idx) n = Math.floor(Math.random() * queue.length); return go(n); }
+    const lastOwn = queue.reduce((a, t, k) => (t.auto ? a : k), -1); // loop only the playlist, not the suggested songs
+    if (repeat === 'all' && inList && idx >= lastOwn) { if (queue.length === 1) { want.current = true; yt.current.seekTo(0, true); yt.current.playVideo(); return; } return go(0); }
     if (idx + 1 < queue.length) return go(idx + 1);
-    if (repeat) return go(0);
     if (track && autoplay && (await fill()) > 0) go(idx + 1);
   };
   nextRef.current = next;
@@ -328,7 +335,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   }, []);
 
   const value = {
-    user, setUser, tab, pathname, q, setQ, queue, idx, track, playing, cur, dur, shuffle, setShuffle, repeat, setRepeat,
+    user, setUser, tab, pathname, q, setQ, queue, idx, track, playing, cur, dur, shuffle, setShuffle, repeat, setRepeat, inList, cycleRepeat,
     likes, lists, open, setOpen, pick, setPick, edit, setEdit, del, setDel, lm, setLm, menu, setMenu, more, setMore,
     lyr, offset, setOffset, toast, vol, setVol, searchEl, panel, setPanel, ctxName, mob, autoplay, setAutoplay, autoBusy,
     big, closeBig, qLoaded, likesReady, listsReady, online, sheet, stage, say, liked, go_tab, loadLists, playNow, go, addQ, addNext, move, removeQ, clearQ, next, prev,

@@ -7,6 +7,7 @@ const P: Record<string, ReactNode> = {
   prev: <><path d="M18 5L7.5 12 18 19z" /><path d="M5 5v14" /></>,
   shuffle: <><path d="M3 7h3.5c3 0 4 2 5.5 5s2.5 5 5.5 5H21" /><path d="M3 17h3.5c1.5 0 2.5-.6 3.4-1.7M13.5 8.3C14.4 7.4 15.5 7 17 7h4" /><path d="M18.5 4.5L21 7l-2.5 2.5M18.5 14.5L21 17l-2.5 2.5" /></>,
   repeat: <><path d="M17 3l3 3-3 3" /><path d="M4 11V9a3 3 0 013-3h13" /><path d="M7 21l-3-3 3-3" /><path d="M20 13v2a3 3 0 01-3 3H4" /></>,
+  repeat1: <><path d="M17 3l3 3-3 3" /><path d="M4 11V9a3 3 0 013-3h13" /><path d="M7 21l-3-3 3-3" /><path d="M20 13v2a3 3 0 01-3 3H4" /><path d="M11 10.5l1.5-1v6" /></>,
   heart: <path d="M12 20.5s-8-4.8-8-10.6A4.4 4.4 0 0112 7.3a4.4 4.4 0 018 2.6c0 5.8-8 10.6-8 10.6z" />,
   plus: <path d="M12 5v14M5 12h14" />,
   queue: <><rect x="4" y="4.5" width="16" height="5" rx="2.5" /><path d="M4 14h16M4 19h16" /></>,
