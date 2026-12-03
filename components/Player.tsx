@@ -40,7 +40,7 @@ export function Seek({ cur, dur, onSeek, onSeekBy, under = false }: any) {
   );
 }
 
-function Controls({ playing, shuffle, repeat, onToggle, onPrev, onNext, onShuffle, onRepeat }: any) {
+export function Controls({ playing, shuffle, repeat, onToggle, onPrev, onNext, onShuffle, onRepeat }: any) {
   return (
     <div className="ctl">
       <button className={'cb' + (shuffle ? ' on' : '')} onClick={onShuffle} aria-label="Shuffle" aria-pressed={shuffle}><Icon n="shuffle" size={20} /></button>
@@ -114,6 +114,7 @@ export default function Player(p: any) {
       <section className={'sheet' + (open ? ' open' : '') + (playing ? ' on' : '')} aria-label="Now playing" aria-hidden={!open}
         style={drag ? { transform: `translateY(${drag}px)`, transition: 'none' } : undefined}>
         <div className="sheet-in">
+          {track && <div className="nf-bg" key={track.id} style={{ backgroundImage: `url("${track.thumb}")` }} aria-hidden="true" />}
           <div className="sheet-top" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
             <button className="ib" onClick={p.onClose} aria-label="Close player"><Icon n="down" size={26} /></button>
             <span className="grab" aria-hidden="true" />

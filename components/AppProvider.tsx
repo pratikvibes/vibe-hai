@@ -69,6 +69,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   const [mob, setMob] = useState(() => (typeof window !== 'undefined' ? window.matchMedia('(max-width: 899.98px)').matches : false));
   const [autoplay, setAutoplayState] = useState(true); const [autoBusy, setAutoBusy] = useState(false);
   const [qLoaded, setQLoaded] = useState(false); const [online, setOnline] = useState(true);
+  const [big, setBig] = useState(false); // desktop full-screen player
   const [likesReady, setLikesReady] = useState(false); const [listsReady, setListsReady] = useState(false); // false = still loading: pages show skeletons, not "empty"
 
   const resume = useRef<{ id?: string; pos: number; play: boolean } | null>(null), curRef = useRef(0), playRef = useRef(false), idxRef = useRef(0);
@@ -292,13 +293,21 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   const focusSearch = () => searchEl.current?.focus();
   const openFromLib = (id: number) => router.push('/playlist/' + id);
   const seekTo = (s: number) => { if (track) { yt.current?.seekTo(s, true); setCur(s); } };
-  const openNow = () => { if (mob) router.push('/now-playing'); else setPanel('now'); };
+  const closeBig = () => { setBig(false); if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); };
+  const openBig = () => { setBig(true); document.documentElement.requestFullscreen?.().catch(() => {}); };
+  const openNow = () => { if (mob) router.push('/now-playing'); else openBig(); };
   const closeSheet = () => { if (window.history.length > 1) router.back(); else router.push('/'); };
   const onPanel = (m: 'now' | 'lyrics' | 'queue') => {
     if (mob) { if (m === 'now') openNow(); else go_tab(m === 'lyrics' ? 'Lyrics' : 'Queue'); return; }
     setPanel((p) => (p === m ? null : m));
   };
-  const full = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); };
+  const full = () => { if (big) closeBig(); else openBig(); };
+  useEffect(() => { // leaving browser full screen (Esc) or pressing Esc closes the big player
+    const fs = () => { if (!document.fullscreenElement) setBig(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setBig(false); };
+    document.addEventListener('fullscreenchange', fs); window.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('fullscreenchange', fs); window.removeEventListener('keydown', esc); };
+  }, []);
   const newList = () => { if (mob) router.push('/playlist/new'); else setEdit({ name: '', cover: null }); };
   const editList = (p: any) => { if (mob) router.push(`/playlist/${p.id}/edit`); else setEdit({ id: p.id, name: p.name, cover: p.cover }); };
 
@@ -322,7 +331,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
     user, setUser, tab, pathname, q, setQ, queue, idx, track, playing, cur, dur, shuffle, setShuffle, repeat, setRepeat,
     likes, lists, open, setOpen, pick, setPick, edit, setEdit, del, setDel, lm, setLm, menu, setMenu, more, setMore,
     lyr, offset, setOffset, toast, vol, setVol, searchEl, panel, setPanel, ctxName, mob, autoplay, setAutoplay, autoBusy,
-    qLoaded, likesReady, listsReady, online, sheet, stage, say, liked, go_tab, loadLists, playNow, go, addQ, addNext, move, removeQ, clearQ, next, prev,
+    big, closeBig, qLoaded, likesReady, listsReady, online, sheet, stage, say, liked, go_tab, loadLists, playNow, go, addQ, addNext, move, removeQ, clearQ, next, prev,
     toggle, like, openList, addToList, logout, mute, focusSearch, openFromLib, seekTo, openNow, closeSheet, onPanel, full, newList, editList,
   };
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;

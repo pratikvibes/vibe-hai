@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Icon from './Icon';
 import Player from './Player';
+import NowFull from './NowFull';
 import { SkelDock, SkelDrop, SkelLib } from './Skeletons';
 import { NowPanel, QueuePanel, LyricsPanel } from './Panels';
 import { Dialog, Editor } from './Views';
@@ -247,6 +248,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         ); })}
         <Link href="/more" className={moreActive ? 'on' : ''} aria-current={moreActive ? 'page' : undefined}><span className="ti"><Icon n="more" size={24} /></span><span>More</span></Link>
       </nav>
+
+      {A.big && !mob && track && (
+        <NowFull track={track} playing={playing} cur={cur} dur={dur} lyr={lyr} offset={offset} liked={liked(track.id)} shuffle={shuffle} repeat={repeat}
+          onClose={A.closeBig} onToggle={toggle} onPrev={prev} onNext={() => next()} onShuffle={() => setShuffle(!shuffle)} onRepeat={() => setRepeat(!repeat)}
+          onLike={() => like(track)} onSeek={(f: number) => dur && seekTo(f * dur)} onSeekBy={(sec: number) => seekTo(Math.max(0, Math.min(dur, cur + sec)))} onLyricSeek={seekTo} />
+      )}
 
       <div id="yt" />
 
