@@ -10,13 +10,14 @@ export const CATS = ['Classic', '90s', 'New', 'Instrumental', 'Lo-fi', 'Bollywoo
 export const coverOf = (p: any) => p.cover || p.first_thumb || null;
 export const countOf = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`;
 
-export function Empty({ title, body, href, action }: { title: string; body: string; href?: string; action?: string }) {
+export function Empty({ title, body, href, action, onAction }: { title: string; body: string; href?: string; action?: string; onAction?: () => void }) {
   return (
     <div className="empty">
       <Logo kind="mark" />
       <div>
         <h3>{title}</h3><p>{body}</p>
         {href && action && <Link className="btn solid sm" href={href}>{action}</Link>}
+        {onAction && action && <button className="btn solid sm" onClick={onAction}>{action}</button>}
       </div>
     </div>
   );

@@ -56,7 +56,7 @@ export function NowPanel({ track, ctx, liked, lyr, cur, dur, no, playing, offset
           </div>
         </div>
       ) : (
-        <div className="dock-empty"><img src="/logo-mark.svg" alt="" width={72} height={72} /><p>Play a song and its cover and lyrics show up here.</p></div>
+        <div className="dock-empty"><img src="/logo-mark.svg" alt="" width={72} height={72} /><p>Play a song and its cover and lyrics show up here.</p><Link className="btn solid sm" href="/search">Find a song</Link></div>
       )}
     </>
   );
@@ -67,7 +67,7 @@ export function LyricsPanel({ track, lyr, cur, offset, setOffset, onSeek, onClos
   return (
     <>
       {onClose && <div className="dock-h"><h3>Lyrics</h3><button className="ib" onClick={onClose} aria-label="Close panel"><Icon n="x" size={18} /></button></div>}
-      {!track ? <div className="dock-empty"><img src="/logo-mark.svg" alt="" width={72} height={72} /><p>Play a song and its lyrics follow along here.</p></div> : (
+      {!track ? <div className="dock-empty"><img src="/logo-mark.svg" alt="" width={72} height={72} /><p>Play a song and its lyrics follow along here.</p><Link className="btn solid sm" href="/search">Find a song</Link></div> : (
         <>
           <div className="lyr-top">
             <div className="info"><b>{track.title}</b><span>{track.artist}</span></div>

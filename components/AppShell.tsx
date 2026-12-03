@@ -25,6 +25,26 @@ const NAV = [
 ];
 const TABBAR = ['Home', 'Liked', 'Lists', 'Queue'];
 
+/* thin progress bar at the top while a page opens (starts on a click on an in-app link, ends when the page has changed) */
+function NavBar({ pathname }: { pathname: string }) {
+  const [w, setW] = useState(0); const [on, setOn] = useState(false); const tm = useRef<any>(null); const iv = useRef<any>(null);
+  const stop = () => { clearInterval(iv.current); clearTimeout(tm.current); };
+  const end = () => { stop(); setW(100); tm.current = setTimeout(() => { setOn(false); setW(0); }, 260); };
+  useEffect(() => { end(); }, [pathname]); // eslint-disable-line
+  useEffect(() => {
+    const h = (e: MouseEvent) => {
+      const a = (e.target as HTMLElement)?.closest?.('a[href^="/"]') as HTMLAnchorElement | null;
+      if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || a.target === '_blank') return;
+      const u = new URL(a.href, location.href); if (u.pathname === location.pathname && u.search === location.search) return;
+      stop(); setOn(true); setW(12);
+      iv.current = setInterval(() => setW((x) => (x < 88 ? x + (90 - x) * 0.12 : x)), 220);
+      tm.current = setTimeout(end, 10000); // never leave it hanging
+    };
+    document.addEventListener('click', h, true); return () => { document.removeEventListener('click', h, true); stop(); };
+  }, []);
+  return <i className={'navbar' + (on ? ' on' : '')} style={{ width: w + '%' }} aria-hidden="true" />;
+}
+
 type Recent = { k: 't'; t: T } | { k: 'q'; q: string };
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
@@ -258,7 +278,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </nav>
 
       {A.big && !mob && track && (
-        <NowFull track={track} playing={playing} cur={cur} lyr={lyr} offset={offset} onClose={A.closeBig} onLyricSeek={seekTo} />
+        <NowFull track={track} playing={playing} cur={cur} dur={dur} lyr={lyr} offset={offset} onClose={A.closeBig} onLyricSeek={seekTo} onSeek={seekTo} onToggle={toggle} onPrev={prev} onNext={() => next()} />
       )}
 
       {/* wrapper: YouTube replaces #yt with an iframe; React must only ever see this stable wrapper */}
@@ -346,7 +366,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </Dialog>
       )}
       {edit && <Editor init={edit} close={() => setEdit(null)} saved={() => { setEdit(null); loadLists(); if (open) openList(open.id); }} />}
-      {toast && <div className="toast" role="status" key={toast}>{toast}</div>}
+      {toast && <div className="toast" role="status" key={toast}>{toast}{A.toastAct && <button type="button" className="toast-act" onClick={A.toastAct.fn}>{A.toastAct.label}</button>}</div>}
+      <NavBar pathname={pathname} />
     </div>
   );
 }

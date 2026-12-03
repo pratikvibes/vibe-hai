@@ -1,8 +1,9 @@
 'use client';
-import { Component, type ReactNode } from 'react';
+import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import Icon from './Icon';
 import CdPlayer from './CdPlayer';
 import { LyricLines } from './Panels';
+import { fmt } from '@/lib/types';
 
 /* If anything in the full screen view ever throws, show nothing for that part instead of the "Oops" page. */
 class Guard extends Component<{ children: ReactNode; fallback?: ReactNode; onFail?: () => void }, { bad: boolean }> {
@@ -15,18 +16,35 @@ class Guard extends Component<{ children: ReactNode; fallback?: ReactNode; onFai
 /* Desktop full screen: the song cover, heavily blurred, as the backdrop.
    Left: the record, the song name, and the artist (small). Right: synced lyrics. Nothing else. */
 export default function NowFull(p: any) {
-  const { track, playing, cur, lyr, offset } = p;
+  const { track, playing, cur, dur, lyr, offset } = p;
+  const [idle, setIdle] = useState(false); const t = useRef<any>(null);
+  const wake = () => { setIdle(false); clearTimeout(t.current); t.current = setTimeout(() => setIdle(true), 3200); };
+  useEffect(() => { wake(); return () => clearTimeout(t.current); }, []); // eslint-disable-line
   if (!track) return null;
+  const frac = dur ? Math.min(1, (cur || 0) / dur) : 0;
   return (
     <Guard onFail={p.onClose}>
-      <section className="nf" role="dialog" aria-modal="true" aria-label="Now playing, full screen">
+      <section className={'nf' + (idle ? ' idle' : '')} role="dialog" aria-modal="true" aria-label="Now playing, full screen" onMouseMove={wake} onPointerDown={wake} onKeyDown={wake}>
         <div className="nf-bg" key={track.id} style={{ backgroundImage: `url("${track.thumb}")` }} aria-hidden="true" />
         <div className="nf-shade" aria-hidden="true" />
         <button className="ib lg nf-close" onClick={p.onClose} aria-label="Close full screen"><Icon n="x" size={24} /></button>
+        <span className="nf-hint" aria-hidden="true">Press <kbd>Esc</kbd> to close</span>
 
         <div className="nf-left">
           <div className="nf-disc"><CdPlayer track={track} playing={playing} /></div>
           <div className="nf-t"><h2 title={track.title}>{track.title}</h2><p>{track.artist}</p></div>
+          <div className="nf-ctl">
+            <div className="nf-seek">
+              <span>{fmt(cur || 0)}</span>
+              <input className="vol" type="range" min={0} max={1000} value={Math.round(frac * 1000)} style={{ ['--v' as any]: frac * 100 + '%' }} aria-label="Seek" aria-valuetext={`${fmt(cur || 0)} of ${fmt(dur || 0)}`} onChange={(e) => p.onSeek?.((+e.target.value / 1000) * (dur || 0))} />
+              <span>{fmt(dur || 0)}</span>
+            </div>
+            <div className="nf-btns">
+              <button className="ib lg" onClick={p.onPrev} aria-label="Previous"><Icon n="prev" solid size={26} /></button>
+              <button className="playbig" onClick={p.onToggle} aria-label={playing ? 'Pause' : 'Play'}><Icon n={playing ? 'pause' : 'play'} solid size={28} /></button>
+              <button className="ib lg" onClick={p.onNext} aria-label="Next"><Icon n="next" solid size={26} /></button>
+            </div>
+          </div>
         </div>
 
         <div className="nf-right" aria-label="Lyrics">

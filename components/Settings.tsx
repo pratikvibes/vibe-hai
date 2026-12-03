@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import Icon from './Icon';
 import { Dialog } from './Views';
 import { api } from '@/lib/types';
+import { useApp } from './AppProvider';
 
 /* crop to a centred square and shrink, so the saved photo stays small */
 async function toAvatar(file: File): Promise<string> {
@@ -15,6 +16,7 @@ async function toAvatar(file: File): Promise<string> {
 }
 
 export default function Settings({ section, user, onUser, say, onLogout, autoplay, setAutoplay }: any) {
+  const A = useApp();
   const router = useRouter();
   const [leave, setLeave] = useState<string | null>(null);
   const [name, setName] = useState(user.display_name || '');
@@ -135,6 +137,10 @@ export default function Settings({ section, user, onUser, say, onLogout, autopla
         <div className="set-row">
           <div><b>Autoplay</b><span>When your queue ends, keep playing similar songs.</span></div>
           <button className={'switch' + (autoplay ? ' on' : '')} role="switch" aria-checked={autoplay} aria-label="Autoplay" onClick={() => setAutoplay(!autoplay)}><i /></button>
+        </div>
+        <div className="set-row">
+          <div><b>Reduce motion</b><span>Stops the spinning record and most animations. Also turns off tap vibration on phones.</span></div>
+          <button className={'switch' + (A.reduceMotion ? ' on' : '')} role="switch" aria-checked={A.reduceMotion} aria-label="Reduce motion" onClick={() => A.setReduceMotion(!A.reduceMotion)}><i /></button>
         </div>
       </section>}
 

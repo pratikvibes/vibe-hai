@@ -23,7 +23,7 @@ export default function Library() {
         <button className={'chip' + (f === 'liked' ? ' on' : '')} onClick={() => setF(f === 'liked' ? '' : 'liked')}>Liked</button>
       </div>
       {(!listsReady || !likesReady) ? <SkelCards n={8} /> : <>
-      {!lists.length && f !== 'liked' && <Empty title="Make your first playlist" body="Give it a name and a cover. A playlist holds up to 500 songs." />}
+      {!lists.length && f !== 'liked' && <Empty title="Make your first playlist" body="Give it a name and a cover. A playlist holds up to 500 songs." action="New playlist" onAction={newList} />}
       <div className="cards">
         {f !== 'lists' && (
           <Link className="card" href="/liked">

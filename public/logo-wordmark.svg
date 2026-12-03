@@ -19,7 +19,7 @@
 <filter id="m-shadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5"/></filter>
 </defs>
 <rect width="512" height="512" rx="104" fill="url(#m-bg)"/>
-<rect x="2" y="2" width="508" height="508" rx="102" fill="none" stroke="#2A2A34" stroke-width="4"/>
+<rect x="2" y="2" width="508" height="508" rx="102" fill="none" stroke="#6A6A7E" stroke-width="5"/>
 <!-- record, exactly centred -->
 <circle cx="256" cy="256" r="197" fill="#101015" stroke="#1D1D25" stroke-width="2"/>
 <circle cx="256" cy="256" r="192" fill="url(#m-vinyl)"/>

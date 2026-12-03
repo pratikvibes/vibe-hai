@@ -57,9 +57,16 @@ export default function Player(p: any) {
   const { track, playing, cur, dur, liked, vol, open, panel } = p;
   const y0 = useRef<number | null>(null);
   const [drag, setDrag] = useState(0);
-  const down = (e: React.PointerEvent) => { y0.current = e.clientY; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); };
-  const move = (e: React.PointerEvent) => { if (y0.current !== null) setDrag(Math.max(0, e.clientY - y0.current)); };
-  const up = () => { const d = drag; y0.current = null; setDrag(0); if (d > 80) p.onClose(); };
+  // swipe down anywhere on the top / cover area closes the sheet; pointer capture only starts once it is a real drag, so taps on buttons still work
+  const cap = useRef(false);
+  const down = (e: React.PointerEvent) => { y0.current = e.clientY; cap.current = false; };
+  const move = (e: React.PointerEvent) => {
+    if (y0.current === null) return;
+    const d = e.clientY - y0.current;
+    if (!cap.current && d > 10) { cap.current = true; try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {} }
+    if (cap.current) setDrag(Math.max(0, d));
+  };
+  const up = () => { const d = drag; y0.current = null; cap.current = false; setDrag(0); if (d > 80) p.onClose(); };
 
   return (
     <>
@@ -115,7 +122,8 @@ export default function Player(p: any) {
         style={drag ? { transform: `translateY(${drag}px)`, transition: 'none' } : undefined}>
         <div className="sheet-in">
           {track && <div className="nf-bg" key={track.id} style={{ backgroundImage: `url("${track.thumb}")` }} aria-hidden="true" />}
-          <div className="sheet-top" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+          <div className="sheet-swipe" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+          <div className="sheet-top">
             <button className="ib" onClick={p.onClose} aria-label="Close player"><Icon n="down" size={26} /></button>
             <span className="grab" aria-hidden="true" />
             <button className="ib" onClick={p.onMore} aria-label="Song options"><Icon n="more" size={22} /></button>
@@ -123,6 +131,7 @@ export default function Player(p: any) {
           <p className="sheet-kick">Now playing</p>
           <div className="cover-wrap">
             <CdPlayer track={track} playing={playing} cur={cur} dur={dur} no={p.no} buttons={false} />
+          </div>
           </div>
           <div className="meta">
             <div>

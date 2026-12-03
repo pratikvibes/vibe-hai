@@ -40,25 +40,35 @@ export function useTitle(t: string) {
 export default function AppProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [user, setUser] = useState<any>(undefined);
-  const [failed, setFailed] = useState(false); const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false); const [slow, setSlow] = useState(false); const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    setFailed(false);
-    const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 12000);
+    let dead = false; setSlow(false);
+    const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 12000); const sl = setTimeout(() => !dead && setSlow(true), 3500);
     fetch('/api/auth/me', { signal: ctl.signal }).then((r) => r.json()).then((d) => {
-      setUser(d.user);
+      if (dead) return;
+      setFailed(false); setSlow(false); setUser(d.user);
       if (!d.user) router.replace('/login?next=' + encodeURIComponent(window.location.pathname + window.location.search));
-    }).catch(() => setFailed(true)).finally(() => clearTimeout(to));
-    return () => { clearTimeout(to); ctl.abort(); };
+    }).catch(() => { if (!dead) { setFailed(true); setSlow(false); } }).finally(() => { clearTimeout(to); clearTimeout(sl); });
+    return () => { dead = true; clearTimeout(to); clearTimeout(sl); ctl.abort(); };
   }, [attempt]); // eslint-disable-line
-  if (!user && failed) return (
-    <main className="sys">
-      <p className="sys-code">Offline?</p>
-      <h1>Couldn&apos;t reach Vibe Hai.</h1>
-      <p className="mute">Check your connection and try again.</p>
-      <div className="sys-actions"><button className="btn solid" onClick={() => setAttempt((n) => n + 1)}>Try again</button></div>
-    </main>
+  // a failed check retries by itself (2s, 4s, 8s, then every 10s) and as soon as the browser says it is back online
+  useEffect(() => {
+    if (user || !failed) return;
+    const t = setTimeout(() => setAttempt((n) => n + 1), Math.min(10000, 2000 * 2 ** Math.min(attempt, 3)));
+    const on = () => setAttempt((n) => n + 1); window.addEventListener('online', on);
+    return () => { clearTimeout(t); window.removeEventListener('online', on); };
+  }, [user, failed, attempt]);
+  if (!user) return ( // the app frame as a skeleton while we check who you are, with a calm status when the network is slow or down
+    <>
+      <ShellSkeleton />
+      {(failed || slow) && (
+        <div className="offline reconn" role="status" aria-live="polite">
+          <span className="spin" aria-hidden="true" />{failed ? 'Reconnecting… your music and library are safe.' : 'Taking longer than usual…'}
+          {failed && <button type="button" onClick={() => setAttempt((n) => n + 1)}>Retry now</button>}
+        </div>
+      )}
+    </>
   );
-  if (!user) return <ShellSkeleton />; // the app frame as a skeleton while we check who you are (no logo loader)
   return <Engine user={user} setUser={setUser}>{children}</Engine>;
 }
 
@@ -75,7 +85,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   const [pick, setPick] = useState<T | null>(null); const [edit, setEdit] = useState<any>(null); const [del, setDel] = useState<any>(null); const [lm, setLm] = useState(false);
   const [menu, setMenu] = useState<{ t: T; i: number; ctx: Ctx; x?: number; y?: number } | null>(null); const [more, setMore] = useState(false);
   const [lyr, setLyr] = useState<Lyr>(null); const [offset, setOffsetState] = useState(0);
-  const [toast, setToast] = useState(''); const [ready, setReady] = useState(false); const [bump, setBump] = useState(0);
+  const [toast, setToast] = useState(''); const [toastAct, setToastAct] = useState<{ label: string; fn: () => void } | null>(null); const [ready, setReady] = useState(false); const [bump, setBump] = useState(0);
   const [vol, setVol] = useState(80); const lastVol = useRef(80); const searchEl = useRef<HTMLInputElement>(null);
   const [panel, setPanel] = useState<Panel>('now'); const [ctxName, setCtxName] = useState('');
   const [mob, setMob] = useState(() => (typeof window !== 'undefined' ? window.matchMedia('(max-width: 899.98px)').matches : false));
@@ -94,7 +104,10 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   const track = queue[idx];
   const sheet = mob && pathname === '/now-playing';
 
-  const say = useCallback((m: string) => { setToast(m); clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(''), 2400); }, []);
+  const say = useCallback((m: string, a?: { label: string; fn: () => void }) => {
+    setToast(m); setToastAct(a || null); clearTimeout(toastT.current);
+    toastT.current = setTimeout(() => { setToast(''); setToastAct(null); }, a ? 6000 : 2400);
+  }, []);
   const liked = (id: string) => likes.some((l) => l.id === id);
   const go_tab = (k: string) => { router.push(PATH[k] ?? '/'); setMore(false); };
 
@@ -121,6 +134,24 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
     window.addEventListener('online', f); window.addEventListener('offline', f);
     return () => { window.removeEventListener('online', f); window.removeEventListener('offline', f); };
   }, []);
+
+  // reduce motion (setting) + soft tap feedback on phones + a tidy placeholder when a cover image fails to load
+  const [reduceMotion, setReduceMotionState] = useState(false);
+  useEffect(() => { try { if (localStorage.getItem('vh_motion') === '1') setReduceMotionState(true); } catch {} }, []);
+  useEffect(() => { document.documentElement.classList.toggle('reduce-motion', reduceMotion); }, [reduceMotion]);
+  const setReduceMotion = (on: boolean) => { setReduceMotionState(on); try { localStorage.setItem('vh_motion', on ? '1' : '0'); } catch {} };
+  const motionRef = useRef(false); motionRef.current = reduceMotion;
+  useEffect(() => {
+    const PH = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2A2A34"/><stop offset="1" stop-color="#15151B"/></linearGradient></defs><rect width="64" height="64" fill="url(#g)"/><g fill="none" stroke="#8A8A96" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M26 42V20l16-4v22"/><circle cx="22" cy="42" r="4"/><circle cx="38" cy="38" r="4"/></g></svg>');
+    const bad = (e: Event) => { const t = e.target as HTMLImageElement; if (t && t.tagName === 'IMG' && !t.dataset.fb && !t.src.startsWith('data:')) { t.dataset.fb = '1'; t.src = PH; } };
+    const tap = (e: PointerEvent) => { if (e.pointerType === 'touch' && !motionRef.current && (e.target as HTMLElement)?.closest?.('button,a,[role=button]')) navigator.vibrate?.(6); };
+    window.addEventListener('error', bad, true); window.addEventListener('pointerdown', tap, true);
+    return () => { window.removeEventListener('error', bad, true); window.removeEventListener('pointerdown', tap, true); };
+  }, []);
+
+  // back online: say so
+  const wasOff = useRef(false);
+  useEffect(() => { if (!online) wasOff.current = true; else if (wasOff.current) { wasOff.current = false; say('Back online'); } }, [online, say]);
 
   // every page change: scroll to top, close the More dialog, clear the search box when leaving search
   useEffect(() => {
@@ -274,13 +305,18 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
     n.splice(at, 0, { ...t, auto: false }); setQueue(n); say('Added to queue');
   };
   const addNext = (t: T) => { if (!queue.length) return playNow([t]); const n = [...queue]; n.splice(idx + 1, 0, { ...t, auto: false }); setQueue(n); say('Plays next'); };
+  const undoQ = (msg: string) => { // remember the queue as it is now; the toast's Undo puts it back
+    const snap = { q: qRef.current, i: iRef.current };
+    say(msg, { label: 'Undo', fn: () => { setQueue(snap.q); setIdx(snap.i); setToast(''); setToastAct(null); } });
+  };
   const move = (from: number, to: number) => {
     if (to < 0 || to >= queue.length || from === to) return;
+    undoQ('Queue reordered');
     const n = [...queue]; const [it] = n.splice(from, 1); n.splice(to, 0, { ...it, auto: false }); setQueue(n);
     setIdx(from === idx ? to : from < idx && to >= idx ? idx - 1 : from > idx && to <= idx ? idx + 1 : idx);
   };
-  const removeQ = (i: number) => { const n = queue.filter((_, k) => k !== i); setQueue(n); setIdx(Math.max(0, Math.min(i < idx ? idx - 1 : idx, n.length - 1))); };
-  const clearQ = () => setQueue(queue.filter((t, i) => i <= idx || t.auto));
+  const removeQ = (i: number) => { undoQ('Removed from queue'); const n = queue.filter((_, k) => k !== i); setQueue(n); setIdx(Math.max(0, Math.min(i < idx ? idx - 1 : idx, n.length - 1))); };
+  const clearQ = () => { undoQ('Queue cleared'); setQueue(queue.filter((t, i) => i <= idx || t.auto)); };
   // loop: in a playlist  off -> loop playlist -> loop this song -> off;  outside a playlist  off -> loop this song -> off
   const cycleRepeat = () => {
     const nx = repeat === 'off' ? (inList ? 'all' : 'one') : repeat === 'all' ? 'one' : 'off';
@@ -366,7 +402,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   const value = {
     user, setUser, tab, pathname, q, setQ, queue, idx, track, playing, cur, dur, shuffle, setShuffle, repeat, setRepeat, inList, cycleRepeat, openMenu,
     likes, lists, open, setOpen, pick, setPick, edit, setEdit, del, setDel, lm, setLm, menu, setMenu, more, setMore,
-    lyr, offset, setOffset, toast, vol, setVol, searchEl, panel, setPanel, ctxName, mob, autoplay, setAutoplay, autoBusy,
+    lyr, offset, setOffset, toast, toastAct, reduceMotion, setReduceMotion, vol, setVol, searchEl, panel, setPanel, ctxName, mob, autoplay, setAutoplay, autoBusy,
     big, closeBig, qLoaded, likesReady, listsReady, online, sheet, stage, say, liked, go_tab, loadLists, playNow, go, addQ, addNext, move, removeQ, clearQ, next, prev,
     toggle, like, openList, addToList, logout, mute, focusSearch, openFromLib, seekTo, openNow, closeSheet, onPanel, full, newList, editList,
   };
