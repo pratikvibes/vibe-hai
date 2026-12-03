@@ -1,19 +1,14 @@
 import { SignJWT, jwtVerify } from 'jose';
-import { cookies, headers } from 'next/headers';
+import { cookies } from 'next/headers';
 import bcrypt from 'bcryptjs';
 const key = () => new TextEncoder().encode(process.env.AUTH_SECRET || 'dev-secret-change-me');
 export const hash = (p: string) => bcrypt.hash(p, 10);
 export const verify = (p: string, h: string) => bcrypt.compare(p, h);
-function cookieOpts() {
-  const h = headers();
-  const https = h.get('x-forwarded-proto') === 'https' || (h.get('origin') || '').startsWith('https://');
-  return { httpOnly: true, sameSite: (https ? 'none' : 'lax') as 'none' | 'lax', secure: https, path: '/' };
-}
 export async function startSession(userId: number) {
   const t = await new SignJWT({ uid: userId }).setProtectedHeader({ alg: 'HS256' }).setExpirationTime('30d').sign(key());
-  cookies().set('vh_session', t, { ...cookieOpts(), maxAge: 60 * 60 * 24 * 30 });
+  cookies().set('vh_session', t, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 60 * 60 * 24 * 30 });
 }
-export const endSession = () => cookies().set('vh_session', '', { ...cookieOpts(), maxAge: 0 });
+export const endSession = () => cookies().delete('vh_session');
 export async function getUserId(): Promise<number | null> {
   const t = cookies().get('vh_session')?.value;
   if (!t) return null;

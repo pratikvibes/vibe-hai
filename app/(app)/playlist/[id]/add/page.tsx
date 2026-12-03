@@ -1,51 +1,29 @@
 'use client';
-import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { useParams } from 'next/navigation';
-import Icon from '@/components/Icon';
+import { useParams, useRouter } from 'next/navigation';
+import { useApp, useTitle } from '@/components/AppProvider';
+import { Empty, SkelRows } from '@/components/Rows';
 import { AddSongs } from '@/components/Views';
-import { Empty } from '@/components/TrackRow';
-import { useApp } from '@/components/AppProvider';
+import { usePlaylist } from '@/components/usePlaylist';
 import { api, MAX_LIST, type T } from '@/lib/types';
 
-export default function AddSongsPage() {
-  const { id } = useParams<{ id: string }>();
-  const { open, openList, loadLists, say } = useApp();
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let live = true;
-    setLoading(true);
-    openList(Number(id)).finally(() => { if (live) setLoading(false); });
-    return () => { live = false; };
-  }, [id, openList]);
-
-  useEffect(() => {
-    document.title = open && !open.error ? `Add songs · ${open.name} · Vibe Hai` : 'Add songs · Vibe Hai';
-  }, [open]);
-
-  if (loading && !open) return <p className="mute pad">Loading...</p>;
-  if (!open || open.error) return <Empty title="Playlist not found" body="It may have been deleted." cta={{ label: 'Your Library', href: '/library' }} />;
-
+export default function AddToPlaylist() {
+  const id = +(useParams().id as string);
+  const router = useRouter();
+  const { say, loadLists, openList } = useApp();
+  const { pl, missing, loading } = usePlaylist(id);
+  useTitle(pl ? `Add songs · ${pl.name} · Vibe Hai` : 'Add songs · Vibe Hai');
+  if (loading) return <SkelRows n={4} label="Loading" />;
+  if (missing || !pl) return <Empty title="Playlist not found" body="It may have been deleted." href="/library" action="Your Library" />;
+  const n = pl.tracks.length;
   return (
     <>
-      <div className="sec-row" style={{ marginTop: 12 }}>
-        <Link className="back" style={{ marginTop: 0 }} href={`/playlist/${open.id}`}><Icon n="back" size={16} />Done</Link>
-        <span className="mute small">{open.tracks.length}/{MAX_LIST}</span>
+      <div className="edbar addbar">
+        <span className="pxn">{n}/{MAX_LIST}</span>
+        <h1>Add to {pl.name}</h1>
+        <button className="btn ghost save" onClick={() => router.replace('/playlist/' + id)}>Done</button>
       </div>
-      <h1 className="title">Add to {open.name}</h1>
-      <AddSongs
-        playlistId={open.id}
-        full={open.tracks.length >= MAX_LIST}
-        have={new Set(open.tracks.map((t: T) => t.id))}
-        onAdd={async (t) => {
-          const d = await api(`/api/playlists/${open.id}/tracks`, 'POST', t);
-          if (d.error) return say(d.error);
-          say('Added to playlist');
-          loadLists();
-          openList(open.id);
-        }}
-      />
+      <AddSongs playlistId={id} full={n >= MAX_LIST} have={new Set(pl.tracks.map((t: T) => t.id))}
+        onAdd={async (t) => { const d = await api(`/api/playlists/${id}/tracks`, 'POST', t); if (d.error) return say(d.error); say('Added to playlist'); loadLists(); openList(id); }} />
     </>
   );
 }

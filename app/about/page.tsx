@@ -1,15 +1,12 @@
 import Link from 'next/link';
-import Logo from '@/components/Logo';
-
-export default function AboutPage() {
+import type { Metadata } from 'next';
+export const metadata: Metadata = { title: 'About · Vibe Hai' };
+export default function Page() {
   return (
-    <main className="sys-page">
-      <article className="legal-card">
-        <div style={{ width: 140 }}><Logo kind="word" /></div>
-        <h1>About Vibe Hai</h1>
-        <p>Your music. Your queue. Your vibe. Search any song as you type, build playlists up to 500 songs with custom covers, follow time-synced lyrics, and track your Wrapped stats.</p>
-        <div><Link className="btn" href="/">Back to player</Link></div>
-      </article>
+    <main className="sys legal">
+      <h1>About</h1>
+      <p>Vibe Hai is a solo music player: search any song as you type, a queue that follows your taste, synced lyrics, playlists and your own Wrapped. Songs play through the YouTube player.</p>
+      <div className="sys-actions"><Link className="btn" href="/login">Back to log in</Link></div>
     </main>
   );
 }

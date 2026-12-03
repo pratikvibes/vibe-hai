@@ -2,15 +2,19 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Icon from './Icon';
+import { SkelRows } from './Rows';
 import { api, MAX_LIST, type T } from '@/lib/types';
 
-/* ---------- Dialog = smart drop-down (desktop) / bottom sheet (phone) ---------- */
+/* ---------- Dialog = smart drop-down ----------
+   Every pop-up opens as a drop-down right under the button that opened it. It flips above
+   when there is no room below, slides sideways to stay on screen, shrinks + scrolls if the
+   screen is short, grows out of the button (animated), and closes with a short fade. */
 let anchor: { l: number; t: number; r: number; b: number } | null = null;
 if (typeof document !== 'undefined' && !(window as any).__vhAnchor) {
   (window as any).__vhAnchor = true;
   document.addEventListener('click', (e) => {
     const el = (e.target as HTMLElement | null)?.closest?.('button,[role="button"],a') as HTMLElement | null;
-    if (!el || el.closest('.dd')) return;
+    if (!el || el.closest('.dd')) return; // clicks inside an open drop-down keep the original spot
     const r = el.getBoundingClientRect();
     anchor = r.width || r.height ? { l: r.left, t: r.top, r: r.right, b: r.bottom } : null;
   }, true);
@@ -19,15 +23,9 @@ if (typeof document !== 'undefined' && !(window as any).__vhAnchor) {
 const GAP = 6, EDGE = 8;
 export function Dialog({ onClose, title, children, wide }: any) {
   const box = useRef<HTMLDivElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number; maxH: number; origin: string; up: boolean } | null>(null);
   const [out, setOut] = useState(false);
-  const a = useRef(anchor);
-
-  useEffect(() => {
-    opener.current = document.activeElement as HTMLElement | null;
-    return () => { opener.current?.focus?.(); };
-  }, []);
+  const a = useRef(anchor); // spot captured when this drop-down opened
 
   const close = useCallback(() => { if (out) return; setOut(true); setTimeout(onClose, 130); }, [onClose, out]);
 
@@ -36,15 +34,15 @@ export function Dialog({ onClose, title, children, wide }: any) {
     const vw = window.innerWidth, vh = window.innerHeight;
     const w = el.offsetWidth, h = el.scrollHeight;
     const an = a.current;
-    if (!an) {
+    if (!an) { // no button to hang from: drop from the top centre
       const top = Math.max(EDGE, Math.min(80, vh - h - EDGE));
       return setPos({ left: Math.max(EDGE, (vw - w) / 2), top, maxH: vh - top - EDGE, origin: '50% 0', up: false });
     }
     const below = vh - an.b - GAP - EDGE, above = an.t - GAP - EDGE;
-    const up = h > below && above > below;
+    const up = h > below && above > below; // flip only when it helps
     const room = Math.max(120, up ? above : below);
     const hh = Math.min(h, room);
-    let left = an.l; if (left + w > vw - EDGE) left = an.r - w;
+    let left = an.l; if (left + w > vw - EDGE) left = an.r - w; // line up with the right edge instead
     left = Math.max(EDGE, Math.min(left, vw - w - EDGE));
     const top = up ? an.t - GAP - hh : an.b + GAP;
     const ox = Math.max(0, Math.min(w, (an.l + an.r) / 2 - left));
@@ -61,7 +59,7 @@ export function Dialog({ onClose, title, children, wide }: any) {
 
   return (
     <div className="scrim" onMouseDown={close}>
-      <div ref={box} className={'dialog dd' + (wide ? ' wide' : '') + (out ? ' out' : '') + (pos?.up ? ' up' : '')} role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => e.stopPropagation()}
+      <div ref={box} className={'dialog dd' + (wide ? ' wide' : '') + (out ? ' out' : '') + (pos?.up ? ' up' : '')} role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()}
         style={pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxH, transformOrigin: pos.origin } : { left: 0, top: 0, visibility: 'hidden' }}>
         {children}
       </div>
@@ -79,11 +77,10 @@ async function toCover(file: File): Promise<string> {
   return c.toDataURL('image/jpeg', 0.82);
 }
 
-export function EditorFields({ init, close, saved, asPage = false }: any) {
-  const [name, setName] = useState(init.name || '');
-  const [cover, setCover] = useState<string | null>(init.cover || null);
+function useEditor(init: any, saved: (r: any) => void) {
+  const [name, setName] = useState(init.name);
+  const [cover, setCover] = useState<string | null>(init.cover);
   const [over, setOver] = useState(false);
-  const [busy, setBusy] = useState(false);
   const file = async (f?: File) => { if (f?.type.startsWith('image/')) setCover(await toCover(f)); };
   useEffect(() => {
     const h = (e: ClipboardEvent) => { const f = Array.from(e.clipboardData?.files || [])[0]; if (f) { e.preventDefault(); file(f); } };
@@ -91,49 +88,66 @@ export function EditorFields({ init, close, saved, asPage = false }: any) {
     return () => window.removeEventListener('paste', h);
   }, []);
   const save = async () => {
-    if (!name.trim() || busy) return;
-    setBusy(true);
-    let outId = init.id;
-    if (init.id) {
-      await api('/api/playlists/' + init.id, 'PATCH', { name, cover });
-    } else {
-      const d = await api('/api/playlists', 'POST', { name, cover });
-      outId = d.id;
-    }
-    setBusy(false);
-    saved(outId);
+    if (!name.trim()) return;
+    const r = init.id ? await api('/api/playlists/' + init.id, 'PATCH', { name, cover }) : await api('/api/playlists', 'POST', { name, cover });
+    saved(r);
   };
+  return { name, setName, cover, setCover, over, setOver, file, save };
+}
+
+function EditorFields({ e, autoFocus = true }: { e: ReturnType<typeof useEditor>; autoFocus?: boolean }) {
+  const { name, setName, cover, over, setOver, file, save } = e;
   return (
     <>
-      {!asPage && <h3 className="dlg-title">{init.id ? 'Edit playlist' : 'New playlist'}</h3>}
-      <label className={'dropzone' + (over ? ' over' : '') + (cover ? ' has' : '')}
-        style={cover ? { backgroundImage: `url("${cover}")` } : undefined}
-        onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => { e.preventDefault(); setOver(false); file(e.dataTransfer.files[0]); }}
-      >
-        {!cover && <><Icon n="image" size={28} /><span>Drop an image, paste with Ctrl+V, or click.</span></>}
-        {cover && <span className="dz-chip">Change</span>}
-        <input type="file" accept="image/*" hidden onChange={(e) => file(e.target.files?.[0])} />
-      </label>
       <label className="field">
         <span>Name</span>
-        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoFocus={!asPage} onKeyDown={(e) => { if (e.key === 'Enter') save(); }} />
+        <input value={name} onChange={(ev) => setName(ev.target.value)} maxLength={60} autoFocus={autoFocus} onKeyDown={(ev) => { if (ev.key === 'Enter') save(); }} />
       </label>
-      <div className="dlg-actions">
-        {cover && <button type="button" className="btn ghost" onClick={() => setCover(null)}>Remove cover</button>}
-        <button type="button" className="btn" onClick={close}>Cancel</button>
-        <button type="button" className="btn solid" onClick={save} disabled={!name.trim() || busy}>{busy ? 'Saving...' : 'Save'}</button>
-      </div>
+      <label
+        className={'dropzone' + (over ? ' over' : '') + (cover ? ' has' : '')}
+        style={cover ? { backgroundImage: `url("${cover}")` } : undefined}
+        onDragOver={(ev) => { ev.preventDefault(); setOver(true); }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(ev) => { ev.preventDefault(); setOver(false); file(ev.dataTransfer.files[0]); }}
+      >
+        {!cover && <><Icon n="image" size={28} /><span>Drop an image here, paste it with Ctrl+V, or click to choose one.</span></>}
+        {cover && <span className="chg">Change</span>}
+        <input type="file" accept="image/*" hidden onChange={(ev) => file(ev.target.files?.[0])} />
+      </label>
     </>
   );
 }
 
 export function Editor({ init, close, saved }: any) {
+  const e = useEditor(init, saved);
   return (
     <Dialog wide onClose={close} title={init.id ? 'Edit playlist' : 'New playlist'}>
-      <EditorFields init={init} close={close} saved={saved} />
+      <h3 className="dlg-title">{init.id ? 'Edit playlist' : 'New playlist'}</h3>
+      <EditorFields e={e} />
+      <div className="dlg-actions">
+        {e.cover && <button className="btn" onClick={() => e.setCover(null)}>Remove cover</button>}
+        <button className="btn" onClick={close}>Cancel</button>
+        <button className="btn solid" onClick={e.save} disabled={!e.name.trim()}>Save</button>
+      </div>
     </Dialog>
+  );
+}
+
+/* the same editor as a page: phones use it, and the URLs also work on desktop */
+export function EditorPage({ init, close, saved, heading }: any) {
+  const e = useEditor(init, saved);
+  return (
+    <div className="edpage">
+      <div className="edbar">
+        <button className="btn ghost" onClick={close}>Cancel</button>
+        <h1>{heading}</h1>
+        <button className="btn ghost save" onClick={e.save} disabled={!e.name.trim()}>Save</button>
+      </div>
+      <div className="edbody">
+        <EditorFields e={e} autoFocus={false} />
+        {e.cover && <button className="btn ghost" onClick={() => e.setCover(null)}>Remove cover</button>}
+      </div>
+    </div>
   );
 }
 
@@ -168,16 +182,15 @@ export function Import({ lists, say, reload }: any) {
   const pct = p ? (p.done / p.total) * 100 : 0;
   return (
     <div className="import">
-      <p className="sub">Public playlists only &middot; up to {MAX_LIST} songs &middot; Spotify&apos;s embed shows about the first 100.</p>
-      <div className="import-step">
-        <span className="import-step-k">1. Link</span>
+      <p className="sub">Paste a public Spotify playlist link. Each song is matched to a YouTube video you can play here.</p>
+      <section className="step"><span className="stepn">01</span>
         <label className="field">
           <span>Playlist link</span>
-          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://open.spotify.com/playlist/..." inputMode="url" />
+          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://open.spotify.com/playlist/..." inputMode="url" autoCapitalize="none" spellCheck={false} />
+          <small>Public playlists only &middot; up to 500 songs &middot; Spotify&apos;s embed shows about the first 100</small>
         </label>
-      </div>
-      <div className="import-step">
-        <span className="import-step-k">2. Destination</span>
+      </section>
+      <section className="step"><span className="stepn">02</span>
         <label className="field">
           <span>Save songs to</span>
           <select value={target} onChange={(e) => setTarget(e.target.value)}>
@@ -185,24 +198,23 @@ export function Import({ lists, say, reload }: any) {
             {lists.map((l: any) => <option key={l.id} value={l.id} disabled={l.count >= MAX_LIST}>{l.name} ({l.count}/{MAX_LIST})</option>)}
           </select>
         </label>
-      </div>
-      <div className="import-step">
-        <span className="import-step-k">3. Import</span>
-        <div className="bar-actions" style={{ marginBottom: 0 }}>
-          <button className="btn solid" disabled={busy || !url.trim()} onClick={run}>{busy ? 'Importing...' : 'Import playlist'}</button>
-          {doneId && !busy && <Link className="btn" href={`/playlist/${doneId}`}>Open playlist</Link>}
+      </section>
+      <section className="step"><span className="stepn">03</span>
+        <div className="step-b">
+          <button className="btn solid wide-sm" disabled={busy || !url.trim()} onClick={run}>{busy ? 'Importing' : 'Import playlist'}</button>
+          {p && (
+            <div className="prog" aria-live="polite">
+              <div className="meter"><i style={{ width: pct + '%' }} /></div>
+              <p className="mute"><b className="pxn">{p.done} / {p.total}</b> songs matched</p>
+            </div>
+          )}
+          {doneId && !busy && <Link className="btn" href={'/playlist/' + doneId}>Open playlist</Link>}
         </div>
-        {p && (
-          <div className="prog">
-            <div className="meter"><i style={{ width: pct + '%' }} /></div>
-            <p>{p.done} of {p.total} songs matched</p>
-          </div>
-        )}
-      </div>
+      </section>
       {miss.length > 0 && (
         <details className="missed">
           <summary>Could not match {miss.length} {miss.length === 1 ? 'song' : 'songs'}</summary>
-          {miss.map((m, idx) => <p key={idx}>{m}</p>)}
+          {miss.map((m) => <p key={m}>{m}</p>)}
         </details>
       )}
     </div>
@@ -213,10 +225,6 @@ export function Import({ lists, say, reload }: any) {
 function useCount(to: number) {
   const [v, setV] = useState(0);
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      setV(to);
-      return;
-    }
     let raf = 0;
     const t0 = performance.now();
     const tick = (t: number) => {
@@ -272,6 +280,7 @@ export function Stats({ stats }: any) {
   );
 }
 
+
 /* ---------- "Let's find something for your playlist" (live search + Add) ---------- */
 export function AddSongs({ playlistId, full, have, onAdd }: { playlistId: number; full: boolean; have: Set<string>; onAdd: (t: T) => Promise<void> }) {
   const [q, setQ] = useState(''); const [res, setRes] = useState<T[]>([]); const [busy, setBusy] = useState(false);
@@ -287,10 +296,10 @@ export function AddSongs({ playlistId, full, have, onAdd }: { playlistId: number
       <h2 className="sec">Let&apos;s find something for your playlist</h2>
       <label className="sbox slim"><Icon n="search" size={20} /><input placeholder="Search for songs" value={q} onChange={(e) => setQ(e.target.value)} disabled={full} aria-label="Search songs to add" />{q && <button type="button" className="ib bare" onClick={() => setQ('')} aria-label="Clear"><Icon n="x" size={16} /></button>}</label>
       {full && <p className="mute pad">This playlist is full ({MAX_LIST} songs max).</p>}
-      {busy && !res.length && <p className="mute pad">Searching...</p>}
+      {busy && !res.length && <SkelRows n={4} label="Searching" />}
       {res.map((t) => (
         <div className="arow" key={t.id}>
-          <img src={t.thumb} alt="" width={44} height={44} loading="lazy" />
+          <img src={t.thumb} alt="" loading="lazy" />
           <div className="info"><b>{t.title}</b><span>{t.artist}</span></div>
           <button className="btn sm" disabled={full || have.has(t.id)} onClick={() => onAdd(t)}>{have.has(t.id) ? 'Added' : 'Add'}</button>
         </div>

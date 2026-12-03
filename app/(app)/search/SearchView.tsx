@@ -1,0 +1,100 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import Icon from '@/components/Icon';
+import { useApp, useTitle } from '@/components/AppProvider';
+import { CATS, Empty, Row, SkelRows, THead } from '@/components/Rows';
+import { api, fmt, type T } from '@/lib/types';
+
+type Recent = { k: 't'; t: T } | { k: 'q'; q: string };
+
+export default function SearchView() {
+  const sp = useSearchParams(); const router = useRouter();
+  const text = (sp.get('q') || '').trim();
+  const { q, setQ, playNow, online, mob } = useApp();
+  const [results, setResults] = useState<T[]>([]); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [retry, setRetry] = useState(0);
+  const [recents, setRecents] = useState<Recent[]>([]);
+  const seq = useRef(0), prevQ = useRef('');
+  useTitle(text ? `${text} · Search · Vibe Hai` : 'Search · Vibe Hai');
+
+  const readRecents = () => { try { setRecents(JSON.parse(localStorage.getItem('vh_recent') || '[]')); } catch {} };
+  useEffect(readRecents, []);
+  const recent = (detail: any) => { window.dispatchEvent(new CustomEvent('vh:recent', { detail })); readRecents(); };
+
+  useEffect(() => { if (text) setQ(text); }, [text]); // eslint-disable-line
+  useEffect(() => { // clearing the box returns to browse mode without leaving the page
+    if (prevQ.current !== '' && q === '' && text) router.replace('/search');
+    prevQ.current = q;
+  }, [q]); // eslint-disable-line
+
+  useEffect(() => { // results (one quiet retry, sequence-guarded)
+    if (!text) { setResults([]); setBusy(false); setErr(''); return; }
+    const my = ++seq.current; setBusy(true); setErr('');
+    (async () => {
+      let d = await api('/api/search?q=' + encodeURIComponent(text));
+      if (d.error && my === seq.current) d = await api('/api/search?q=' + encodeURIComponent(text));
+      if (my !== seq.current) return;
+      setBusy(false);
+      if (d.error) setErr('Search failed. Try again.'); else setResults(d.tracks || []);
+    })();
+  }, [text, retry]);
+
+  const label = `Search "${text}"`;
+  const top = results[0];
+
+  if (!text) {
+    return (
+      <>
+        <h1 className="title">Search</h1>
+        {!online && <p className="mute pad">You&apos;re offline. Showing recent searches.</p>}
+        {recents.length > 0 && (
+          <section>
+            <div className="sec-row"><h2 className="sec">Recent searches</h2><button className="qclear" onClick={() => recent({ clear: true })}>Clear recent searches</button></div>
+            <div className="rlist">
+              {recents.map((r) => (
+                <div className="rrow" key={r.k === 't' ? 't' + r.t.id : 'q' + r.q}>
+                  <button className="rmain" onClick={() => (r.k === 'q' ? router.push('/search?q=' + encodeURIComponent(r.q)) : playNow([r.t], 0, 'Search'))}>
+                    {r.k === 't' ? <img src={r.t.thumb} alt="" loading="lazy" /> : <span className="sq"><Icon n="search" size={20} /></span>}
+                    <span className="info"><b>{r.k === 't' ? r.t.title : r.q}</b><span>{r.k === 't' ? `Song \u00b7 ${r.t.artist}` : 'Search'}</span></span>
+                  </button>
+                  <button className="ib" onClick={() => recent({ remove: r.k === 'q' ? r.q : r.t.id })} aria-label="Remove from recent searches"><Icon n="x" size={16} /></button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+        <section>
+          <h2 className="sec">Browse all</h2>
+          <div className="tiles">
+            {CATS.map((c, i) => (
+              <button key={c} className="tile" style={{ ['--i' as any]: i }} onClick={() => { recent({ q: c + ' songs' }); router.push('/search?q=' + encodeURIComponent(c + ' songs')); }}><b>{c}</b><Icon n="note" size={28} /></button>
+            ))}
+          </div>
+        </section>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <h1 className="title">Results for &ldquo;{text}&rdquo;</h1>
+      <p className="mute small count" aria-live="polite">{busy ? 'Searching...' : err ? '' : `${results.length} ${results.length === 1 ? 'song' : 'songs'}`}</p>
+      {busy && !results.length && <SkelRows n={8} label="Searching" />}
+      {err && !busy && (
+        <div className="empty"><div><h3>{err}</h3><p>{online ? 'The search service did not answer.' : "You're offline."}</p><button className="btn solid sm" onClick={() => setRetry((n) => n + 1)}>Retry</button></div></div>
+      )}
+      {!busy && !err && !results.length && <Empty title={`No matches for \u201c${text}\u201d`} body="Try the artist name or fewer words." />}
+      {!mob && top && !err && (
+        <section className="topres">
+          <h2 className="sec">Top result</h2>
+          <div className="tr-card">
+            <img src={top.thumb} alt="" width={112} height={112} />
+            <div className="tr-t"><b>{top.title}</b><span>{top.artist}{top.duration ? ` \u00b7 ${fmt(top.duration)}` : ''}</span></div>
+            <button className="playbig" onClick={() => playNow([top], 0, label)} aria-label={`Play ${top.title}`}><Icon n="play" solid size={26} /></button>
+          </div>
+        </section>
+      )}
+      {results.length > 0 && !err && <><h2 className="sec">Songs</h2><THead />{results.map((t, i) => <Row key={t.id} t={t} i={i} ctx="search" onPlay={() => playNow([t], 0, label)} />)}</>}
+    </>
+  );
+}

@@ -1,77 +1,41 @@
 'use client';
-import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useState } from 'react';
 import Icon from '@/components/Icon';
-import { Empty } from '@/components/TrackRow';
-import { useApp, coverOf } from '@/components/AppProvider';
+import { useApp, useTitle } from '@/components/AppProvider';
+import { Cover, Empty, countOf } from '@/components/Rows';
 import { total, totalSecs } from '@/lib/types';
 
-export default function LibraryPage() {
-  const router = useRouter();
-  const { likes, lists, setEdit, mob } = useApp();
-  const [libF, setLibF] = useState<'' | 'lists' | 'liked'>('');
-
-  useEffect(() => {
-    document.title = 'Your Library · Vibe Hai';
-  }, []);
-
-  const countOf = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`;
-  const newPlaylist = () => {
-    if (mob) router.push('/playlist/new');
-    else setEdit({ name: '', cover: null });
-  };
-
+export default function Library() {
+  const { lists, likes, newList } = useApp();
+  const [f, setF] = useState<'' | 'lists' | 'liked'>('');
+  useTitle('Your Library · Vibe Hai');
   return (
     <>
       <h1 className="title">Your Library</h1>
       <div className="bar-actions">
         <span className="mute">{lists.length} {lists.length === 1 ? 'playlist' : 'playlists'}</span>
-        <button className="btn solid sm" onClick={newPlaylist}><Icon n="plus" size={16} />New playlist</button>
+        <button className="btn solid sm" onClick={newList}><Icon n="plus" size={16} />New playlist</button>
       </div>
-
-      <div className="chips" style={{ marginBottom: 20 }}>
-        <button className={'chip' + (libF === 'lists' ? ' on' : '')} onClick={() => setLibF(libF === 'lists' ? '' : 'lists')}>Playlists</button>
-        <button className={'chip' + (libF === 'liked' ? ' on' : '')} onClick={() => setLibF(libF === 'liked' ? '' : 'liked')}>Liked</button>
+      <div className="chips">
+        <button className={'chip' + (f === 'lists' ? ' on' : '')} onClick={() => setF(f === 'lists' ? '' : 'lists')}>Playlists</button>
+        <button className={'chip' + (f === 'liked' ? ' on' : '')} onClick={() => setF(f === 'liked' ? '' : 'liked')}>Liked</button>
       </div>
-
-      {!lists.length && libF === 'lists' && (
-        <Empty
-          title="Make your first playlist"
-          body="Give it a name and a cover. A playlist holds up to 500 songs."
-          cta={{ label: 'Create playlist', onClick: newPlaylist }}
-        />
-      )}
-
+      {!lists.length && f !== 'liked' && <Empty title="Make your first playlist" body="Give it a name and a cover. A playlist holds up to 500 songs." />}
       <div className="cards">
-        {libF !== 'lists' && (
+        {f !== 'lists' && (
           <Link className="card" href="/liked">
-            <div className="art">
-              <span className="cv liked big"><Icon n="heart" solid size={56} /></span>
-              <span className="pb"><Icon n="play" solid size={20} /></span>
-            </div>
-            <b>Liked Songs</b>
-            <span>{countOf(likes.length)}{likes.length ? ` \u00b7 ${total(likes)}` : ''}</span>
+            <div className="art"><span className="cv liked big"><Icon n="heart" solid size={56} /></span><span className="pb"><Icon n="play" solid size={20} /></span></div>
+            <b>Liked Songs</b><span>{countOf(likes.length)}{likes.length ? ` \u00b7 ${total(likes)}` : ''}</span>
           </Link>
         )}
-        {libF !== 'liked' && lists.map((p, i) => (
-          <Link key={p.id} href={`/playlist/${p.id}`} prefetch={false} className="card" style={{ ['--i' as any]: Math.min(i, 8) }}>
-            <div className="art">
-              <div className="cv big" style={coverOf(p) ? { backgroundImage: `url("${coverOf(p)}")` } : undefined}>
-                {!coverOf(p) && <Icon n="note" size={56} />}
-              </div>
-              <span className="pb"><Icon n="play" solid size={20} /></span>
-            </div>
-            <b>{p.name}</b>
-            <span>{countOf(p.count)}{p.secs ? ` \u00b7 ${totalSecs(p.secs)}` : ''}</span>
+        {f !== 'liked' && lists.map((p: any, i: number) => (
+          <Link key={p.id} className="card" href={'/playlist/' + p.id} prefetch={false} style={{ ['--i' as any]: Math.min(i, 14) }}>
+            <div className="art"><Cover p={p} size={56} big /><span className="pb"><Icon n="play" solid size={20} /></span></div>
+            <b>{p.name}</b><span>{countOf(p.count)}{p.secs ? ` \u00b7 ${totalSecs(p.secs)}` : ''}</span>
           </Link>
         ))}
-        {mob && libF !== 'liked' && (
-          <button className="card card-dash" onClick={newPlaylist}>
-            <Icon n="plus" size={28} />
-            <span>New playlist</span>
-          </button>
-        )}
+        {f !== 'liked' && <button className="card newcard" onClick={newList}><div className="art"><span className="cv big dashed"><Icon n="plus" size={40} /></span></div><b>New playlist</b><span>Name it, add a cover</span></button>}
       </div>
     </>
   );

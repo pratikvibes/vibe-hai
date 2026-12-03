@@ -1,30 +1,24 @@
-import { NextResponse } from 'next/server';
-import type { NextRequest } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 
-const PUBLIC = new Set(['/login', '/signup', '/about', '/privacy', '/terms']);
+/* Presence check only: the real validation stays in /api/auth/me. */
+const OPEN = ['/login', '/signup', '/about', '/privacy', '/terms'];
 
 export function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
-  const hasSession = Boolean(req.cookies.get('vh_session')?.value);
-
-  if (!hasSession && !PUBLIC.has(pathname)) {
-    const loginUrl = new URL('/login', req.url);
-    const dest = pathname + (search || '');
-    if (dest && dest.startsWith('/') && !dest.startsWith('//')) {
-      loginUrl.searchParams.set('next', dest);
-    }
-    return NextResponse.redirect(loginUrl);
+  const has = !!req.cookies.get('vh_session')?.value;
+  const open = OPEN.includes(pathname);
+  if (!has && !open) {
+    const url = req.nextUrl.clone();
+    url.pathname = '/login'; url.search = '?next=' + encodeURIComponent(pathname + search);
+    return NextResponse.redirect(url, 307);
   }
-
-  if (hasSession && (pathname === '/login' || pathname === '/signup')) {
-    return NextResponse.redirect(new URL('/', req.url));
+  if (has && (pathname === '/login' || pathname === '/signup')) {
+    const url = req.nextUrl.clone(); url.pathname = '/'; url.search = '';
+    return NextResponse.redirect(url, 307);
   }
-
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: [
-    '/((?!api|_next/static|_next/image|favicon\\.ico|manifest\\.webmanifest|icon\\.svg|apple-icon\\.png|icon-192\\.png|icon-512\\.png|logo-icon\\.png|logo-mark\\.png|logo-wordmark\\.png).*)',
-  ],
+  matcher: ['/((?!api|_next|.*\\..*).*)'],
 };

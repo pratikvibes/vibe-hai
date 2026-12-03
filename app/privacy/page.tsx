@@ -1,13 +1,12 @@
 import Link from 'next/link';
-
-export default function PrivacyPage() {
+import type { Metadata } from 'next';
+export const metadata: Metadata = { title: 'Privacy · Vibe Hai' };
+export default function Page() {
   return (
-    <main className="sys-page">
-      <article className="legal-card">
-        <h1>Privacy</h1>
-        <p>Vibe Hai stores only your account credentials, playlists, liked songs, listening queue, and listening history for Wrapped stats. You can clear your listening history or delete your account permanently at any time in Settings.</p>
-        <div><Link className="btn" href="/">Back to player</Link></div>
-      </article>
+    <main className="sys legal">
+      <h1>Privacy</h1>
+      <p>Vibe Hai stores your account (email, username, password hash), likes, playlists, queue and listening history so the app can work for you. Your listening history is only used for your queue and your Wrapped. You can clear it, or delete your account and everything with it, in Settings.</p>
+      <div className="sys-actions"><Link className="btn" href="/login">Back to log in</Link></div>
     </main>
   );
 }
