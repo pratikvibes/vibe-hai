@@ -10,7 +10,7 @@ const ITEMS = [
   { href: '/settings/playback', label: 'Playback', icon: 'sliders', desc: 'Autoplay' },
   { href: '/settings/data', label: 'Your data', icon: 'data', desc: 'History, log out, delete account' },
   { href: '/shortcuts', label: 'Keyboard shortcuts', icon: 'keys', desc: 'Play, skip, like and search from the keyboard', extra: true },
-  { href: '/about', label: 'About', icon: 'info', desc: 'Vibe Hai', extra: true },
+  { href: '/info/about', label: 'About', icon: 'info', desc: 'Vibe Hai', extra: true },
 ];
 
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {

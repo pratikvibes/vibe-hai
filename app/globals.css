@@ -891,3 +891,5 @@ kbd{display:inline-block;min-width:28px;padding:3px 8px;border:1.5px solid var(-
 .ctxm .dlg-song b,.ctxm .dlg-song span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ctxm .dlg-list button{width:100%;min-height:38px;font-size:14.5px}
 .ctxm .dlg-list button.danger{color:var(--danger)}
+/* the YouTube mount point sits in a stable wrapper (React never anchors inserts to #yt, which YouTube replaces) */
+.yt-host{position:fixed;width:0;height:0;overflow:visible;pointer-events:none;bottom:0;right:0}

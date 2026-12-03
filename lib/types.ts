@@ -6,11 +6,12 @@ export type Lyr = { lines: Line[] | null; plain: string | null } | null;
 export const MAX_LIST = 500;
 
 export async function api(url: string, method = 'GET', body?: any) {
+  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 20000);
   try {
-    const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: ctl.signal });
     if (r.status === 401 && !url.startsWith('/api/auth/')) { window.location.reload(); return { error: 'Please log in' } as any; }
     return await r.json();
-  } catch { return { error: 'Network problem, try again' } as any; }
+  } catch { return { error: 'Network problem, try again' } as any; } finally { clearTimeout(to); }
 }
 
 export const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;

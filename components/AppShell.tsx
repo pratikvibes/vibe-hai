@@ -261,7 +261,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <NowFull track={track} playing={playing} cur={cur} lyr={lyr} offset={offset} onClose={A.closeBig} onLyricSeek={seekTo} />
       )}
 
-      <div id="yt" />
+      {/* wrapper: YouTube replaces #yt with an iframe; React must only ever see this stable wrapper */}
+      <div className="yt-host" aria-hidden="true"><div id="yt" /></div>
 
       {/* dialogs */}
       {menu && menu.x === undefined && (

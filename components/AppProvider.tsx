@@ -23,7 +23,7 @@ export function tabFromPath(p: string) {
   if (p.startsWith('/wrapped')) return 'Stats';
   if (p.startsWith('/import')) return 'Import';
   if (p.startsWith('/settings')) return 'Settings';
-  if (p.startsWith('/more') || p.startsWith('/shortcuts')) return 'More';
+  if (p.startsWith('/more') || p.startsWith('/shortcuts') || p.startsWith('/info')) return 'More';
   return '';
 }
 
@@ -40,12 +40,24 @@ export function useTitle(t: string) {
 export default function AppProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [user, setUser] = useState<any>(undefined);
+  const [failed, setFailed] = useState(false); const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    fetch('/api/auth/me').then((r) => r.json()).then((d) => {
+    setFailed(false);
+    const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 12000);
+    fetch('/api/auth/me', { signal: ctl.signal }).then((r) => r.json()).then((d) => {
       setUser(d.user);
       if (!d.user) router.replace('/login?next=' + encodeURIComponent(window.location.pathname + window.location.search));
-    }).catch(() => setUser(null));
-  }, []); // eslint-disable-line
+    }).catch(() => setFailed(true)).finally(() => clearTimeout(to));
+    return () => { clearTimeout(to); ctl.abort(); };
+  }, [attempt]); // eslint-disable-line
+  if (!user && failed) return (
+    <main className="sys">
+      <p className="sys-code">Offline?</p>
+      <h1>Couldn&apos;t reach Vibe Hai.</h1>
+      <p className="mute">Check your connection and try again.</p>
+      <div className="sys-actions"><button className="btn solid" onClick={() => setAttempt((n) => n + 1)}>Try again</button></div>
+    </main>
+  );
   if (!user) return <ShellSkeleton />; // the app frame as a skeleton while we check who you are (no logo loader)
   return <Engine user={user} setUser={setUser}>{children}</Engine>;
 }
@@ -309,8 +321,15 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   const focusSearch = () => searchEl.current?.focus();
   const openFromLib = (id: number) => router.push('/playlist/' + id);
   const seekTo = (s: number) => { if (track) { yt.current?.seekTo(s, true); setCur(s); } };
-  const closeBig = () => { setBig(false); if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); };
-  const openBig = () => { setBig(true); document.documentElement.requestFullscreen?.().catch(() => {}); };
+  const fsEl = () => { const d: any = document; return d.fullscreenElement || d.webkitFullscreenElement || null; };
+  const closeBig = () => {
+    setBig(false);
+    try { const d: any = document; if (fsEl()) Promise.resolve((d.exitFullscreen || d.webkitExitFullscreen)?.call(d)).catch(() => {}); } catch {}
+  };
+  const openBig = () => { // the big player is a fixed overlay, so it still works when the browser refuses real full screen
+    setBig(true);
+    try { const e: any = document.documentElement; if (!fsEl()) Promise.resolve((e.requestFullscreen || e.webkitRequestFullscreen)?.call(e)).catch(() => {}); } catch {}
+  };
   const openNow = () => { if (mob) router.push('/now-playing'); else openBig(); };
   const closeSheet = () => { if (window.history.length > 1) router.back(); else router.push('/'); };
   const onPanel = (m: 'now' | 'lyrics' | 'queue') => {
@@ -319,11 +338,12 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   };
   const full = () => { if (big) closeBig(); else openBig(); };
   useEffect(() => { // leaving browser full screen (Esc) or pressing Esc closes the big player
-    const fs = () => { if (!document.fullscreenElement) setBig(false); };
+    const fs = () => { if (!fsEl()) setBig(false); };
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setBig(false); };
-    document.addEventListener('fullscreenchange', fs); window.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('fullscreenchange', fs); window.removeEventListener('keydown', esc); };
+    document.addEventListener('fullscreenchange', fs); document.addEventListener('webkitfullscreenchange', fs); window.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('fullscreenchange', fs); document.removeEventListener('webkitfullscreenchange', fs); window.removeEventListener('keydown', esc); };
   }, []);
+  useEffect(() => { if (mob && big) closeBig(); }, [mob]); // eslint-disable-line
   const newList = () => { if (mob) router.push('/playlist/new'); else setEdit({ name: '', cover: null }); };
   const editList = (p: any) => { if (mob) router.push(`/playlist/${p.id}/edit`); else setEdit({ id: p.id, name: p.name, cover: p.cover }); };
 
