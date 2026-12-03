@@ -61,7 +61,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   const [shuffle, setShuffle] = useState(false); const [repeat, setRepeat] = useState<'off' | 'all' | 'one'>('off'); const [inList, setInList] = useState(false); // inList: playing from a playlist / Liked Songs
   const [likes, setLikes] = useState<T[]>([]); const [lists, setLists] = useState<any[]>([]); const [open, setOpen] = useState<any>(null);
   const [pick, setPick] = useState<T | null>(null); const [edit, setEdit] = useState<any>(null); const [del, setDel] = useState<any>(null); const [lm, setLm] = useState(false);
-  const [menu, setMenu] = useState<{ t: T; i: number; ctx: Ctx } | null>(null); const [more, setMore] = useState(false);
+  const [menu, setMenu] = useState<{ t: T; i: number; ctx: Ctx; x?: number; y?: number } | null>(null); const [more, setMore] = useState(false);
   const [lyr, setLyr] = useState<Lyr>(null); const [offset, setOffsetState] = useState(0);
   const [toast, setToast] = useState(''); const [ready, setReady] = useState(false); const [bump, setBump] = useState(0);
   const [vol, setVol] = useState(80); const lastVol = useRef(80); const searchEl = useRef<HTMLInputElement>(null);
@@ -274,6 +274,15 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
     const nx = repeat === 'off' ? (inList ? 'all' : 'one') : repeat === 'all' ? 'one' : 'off';
     setRepeat(nx); say(nx === 'all' ? 'Looping playlist' : nx === 'one' ? 'Looping this song' : 'Loop off');
   };
+  // song options: right-click (mouse) opens a small menu at the pointer; the 3-dot button / long-press opens the dialog
+  const openMenu = (t: T, i: number, ctx: Ctx, e?: any) => {
+    if (e && e.type === 'contextmenu') {
+      e.preventDefault(); e.stopPropagation();
+      if (e.nativeEvent?.pointerType === 'touch') return setMenu({ t, i, ctx });
+      return setMenu({ t, i, ctx, x: e.clientX, y: e.clientY });
+    }
+    setMenu({ t, i, ctx });
+  };
   const next = async (auto = false) => {
     if (auto && repeat === 'one') { want.current = true; yt.current.seekTo(0, true); yt.current.playVideo(); return; }
     if (shuffle && queue.length > 1) { let n = idx; while (n === idx) n = Math.floor(Math.random() * queue.length); return go(n); }
@@ -335,7 +344,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   }, []);
 
   const value = {
-    user, setUser, tab, pathname, q, setQ, queue, idx, track, playing, cur, dur, shuffle, setShuffle, repeat, setRepeat, inList, cycleRepeat,
+    user, setUser, tab, pathname, q, setQ, queue, idx, track, playing, cur, dur, shuffle, setShuffle, repeat, setRepeat, inList, cycleRepeat, openMenu,
     likes, lists, open, setOpen, pick, setPick, edit, setEdit, del, setDel, lm, setLm, menu, setMenu, more, setMore,
     lyr, offset, setOffset, toast, vol, setVol, searchEl, panel, setPanel, ctxName, mob, autoplay, setAutoplay, autoBusy,
     big, closeBig, qLoaded, likesReady, listsReady, online, sheet, stage, say, liked, go_tab, loadLists, playNow, go, addQ, addNext, move, removeQ, clearQ, next, prev,

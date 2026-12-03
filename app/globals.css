@@ -409,7 +409,6 @@ button.av:hover,a.av:hover{transform:scale(1.06)}
 .qrow .grip{position:absolute;left:-10px;top:50%;margin-top:-8px;color:var(--text-3);opacity:0;cursor:grab}
 .qrow:hover .grip{opacity:1}
 @media (hover:none){.qrow .grip{display:none}}
-.sug{margin-left:8px;padding:0 6px;border:1px solid var(--line-strong);border-radius:4px;font:500 11px var(--fd);color:var(--text-3);font-style:normal}
 .qplay{position:relative;width:48px;height:48px;display:block}
 .qplay img{width:48px;height:48px;border-radius:var(--r-xs);object-fit:cover}
 .qp{position:absolute;inset:0;border-radius:var(--r-xs);display:grid;place-items:center;background:rgba(0,0,0,.6);color:var(--text);opacity:0;transition:opacity var(--d-fast)}
@@ -886,3 +885,11 @@ kbd{display:inline-block;min-width:28px;padding:3px 8px;border:1.5px solid var(-
 .nf-right .lyr.plain{padding:6dvh 0;-webkit-mask:none;mask:none;overflow-y:auto}
 .nf-right .lyr-skel,.nf-right .lyr-none{align-self:center}
 @media (max-width:899.98px){.nf{display:none}}
+
+/* right-click song menu */
+.ctxm{position:fixed;z-index:var(--z-dialog);min-width:240px;max-width:300px;padding:8px;background:var(--bg-2);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--sh-3);animation:ddIn .12s var(--ease) both;transform-origin:top left}
+.ctxm .dlg-song{padding:6px 6px 10px;grid-template-columns:40px minmax(0,1fr);gap:10px}
+.ctxm .dlg-song img{width:40px;height:40px}
+.ctxm .dlg-song b,.ctxm .dlg-song span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ctxm .dlg-list button{width:100%;min-height:38px;font-size:14.5px}
+.ctxm .dlg-list button.danger{color:var(--danger)}

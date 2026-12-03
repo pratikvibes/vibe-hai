@@ -11,7 +11,7 @@ type Recent = { k: 't'; t: T } | { k: 'q'; q: string };
 export default function SearchView() {
   const sp = useSearchParams(); const router = useRouter();
   const text = (sp.get('q') || '').trim();
-  const { q, setQ, playNow, online, mob } = useApp();
+  const { q, setQ, playNow, online, mob, openMenu } = useApp();
   const [results, setResults] = useState<T[]>([]); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [retry, setRetry] = useState(0);
   const [recents, setRecents] = useState<Recent[]>([]);
   const seq = useRef(0), prevQ = useRef('');
@@ -52,7 +52,7 @@ export default function SearchView() {
             <div className="sec-row"><h2 className="sec">Recent searches</h2><button className="qclear" onClick={() => recent({ clear: true })}>Clear recent searches</button></div>
             <div className="rlist">
               {recents.map((r) => (
-                <div className="rrow" key={r.k === 't' ? 't' + r.t.id : 'q' + r.q}>
+                <div className="rrow" key={r.k === 't' ? 't' + r.t.id : 'q' + r.q} onContextMenu={(e) => { if (r.k === 't') openMenu(r.t, 0, 'search', e); }}>
                   <button className="rmain" onClick={() => (r.k === 'q' ? router.push('/search?q=' + encodeURIComponent(r.q)) : playNow([r.t], 0, 'Search'))}>
                     {r.k === 't' ? <img src={r.t.thumb} alt="" loading="lazy" /> : <span className="sq"><Icon n="search" size={20} /></span>}
                     <span className="info"><b>{r.k === 't' ? r.t.title : r.q}</b><span>{r.k === 't' ? `Song \u00b7 ${r.t.artist}` : 'Search'}</span></span>
@@ -87,7 +87,7 @@ export default function SearchView() {
       {!mob && top && !err && (
         <section className="topres">
           <h2 className="sec">Top result</h2>
-          <div className="tr-card">
+          <div className="tr-card" onContextMenu={(e) => openMenu(top, 0, 'search', e)}>
             <img src={top.thumb} alt="" width={112} height={112} />
             <div className="tr-t"><b>{top.title}</b><span>{top.artist}{top.duration ? ` \u00b7 ${fmt(top.duration)}` : ''}</span></div>
             <button className="playbig" onClick={() => playNow([top], 0, label)} aria-label={`Play ${top.title}`}><Icon n="play" solid size={26} /></button>

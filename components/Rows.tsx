@@ -32,7 +32,7 @@ export function THead({ dated = false }: { dated?: boolean }) {
 
 /** One song row. `onPlay` decides what a click does (search / liked / playlist). */
 export function Row({ t, i, ctx, onPlay, dated = false }: { t: T; i: number; ctx: 'search' | 'queue' | 'liked' | 'list'; onPlay: () => void; dated?: boolean }) {
-  const { track, playing, liked, like, setMenu } = useApp();
+  const { track, playing, liked, like, setMenu, openMenu } = useApp();
   const isCur = track?.id === t.id;
   const lk = liked(t.id);
   const timer = useRef<any>(null), long = useRef(false);
@@ -45,7 +45,7 @@ export function Row({ t, i, ctx, onPlay, dated = false }: { t: T; i: number; ctx
   const play = () => { if (long.current) { long.current = false; return; } onPlay(); };
   return (
     <div className={'row' + (dated ? ' dated' : '') + (isCur ? ' cur on' : '')} style={{ ['--i' as any]: Math.min(i, 14) }}
-      onPointerDown={down} onPointerUp={cancel} onPointerLeave={cancel} onPointerCancel={cancel} onContextMenu={(e) => { if ((e.nativeEvent as any).pointerType === 'touch') e.preventDefault(); }}>
+      onPointerDown={down} onPointerUp={cancel} onPointerLeave={cancel} onPointerCancel={cancel} onContextMenu={(e) => { if ((e.nativeEvent as any).pointerType === 'touch') e.preventDefault(); else openMenu(t, i, ctx, e); }}>
       <button className="num" onClick={play} aria-label={`Play ${t.title} by ${t.artist}`}>
         {isCur ? <span className={'eq' + (playing ? '' : ' off')} aria-hidden="true"><i /><i /><i /></span> : <><span className="n">{i + 1}</span><span className="hov"><Icon n="play" solid size={16} /></span></>}
       </button>

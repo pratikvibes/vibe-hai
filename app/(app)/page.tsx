@@ -7,7 +7,7 @@ import { CATS, Cover, Empty } from '@/components/Rows';
 import { SkelCards, SkelQuick } from '@/components/Skeletons';
 
 export default function Home() {
-  const { queue, track, playing, lists, go, toggle, qLoaded, listsReady } = useApp();
+  const { queue, track, playing, lists, go, toggle, qLoaded, listsReady, openMenu, idx } = useApp();
   const router = useRouter();
   useTitle('Vibe Hai');
   const hr = new Date().getHours();
@@ -22,7 +22,7 @@ export default function Home() {
       <div className="chips">{CATS.map((c) => <button key={c} className="chip" onClick={() => search(c)}>{c}</button>)}</div>
 
       {track && (
-        <section className="cont" aria-label="Continue">
+        <section className="cont" aria-label="Continue" onContextMenu={(e) => openMenu(track, idx, 'search', e)}>
           <img src={track.thumb} alt="" width={112} height={112} />
           <div className="cont-t"><span className="kicker">Continue</span><h2>{track.title}</h2><p>{track.artist}</p></div>
           <button className="playbig" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'}><Icon n={playing ? 'pause' : 'play'} solid size={26} /></button>
@@ -43,7 +43,7 @@ export default function Home() {
           <h2 className="sec">Jump back in</h2>
           <div className="cards snap">
             {queue.map((t: any, i: number) => ({ t, i })).filter((x: any) => !x.t.auto).slice(0, 10).map(({ t, i }: any) => (
-              <button key={t.id + i} className="card" style={{ ['--i' as any]: Math.min(i, 8) }} onClick={() => go(i)}>
+              <button key={t.id + i} className="card" style={{ ['--i' as any]: Math.min(i, 8) }} onClick={() => go(i)} onContextMenu={(e) => openMenu(t, i, 'queue', e)}>
                 <div className="art"><img src={t.thumb} alt="" loading="lazy" decoding="async" /><span className="pb"><Icon n="play" solid size={20} /></span></div>
                 <b>{t.title}</b><span>{t.artist}</span>
               </button>

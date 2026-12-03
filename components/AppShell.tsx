@@ -8,6 +8,7 @@ import NowFull from './NowFull';
 import { SkelDock, SkelDrop, SkelLib } from './Skeletons';
 import { NowPanel, QueuePanel, LyricsPanel } from './Panels';
 import { Dialog, Editor } from './Views';
+import CtxMenu from './CtxMenu';
 import { useApp } from './AppProvider';
 import { coverOf, countOf } from './Rows';
 import { T, api, total, totalSecs, MAX_LIST } from '@/lib/types';
@@ -30,7 +31,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const A = useApp();
   const router = useRouter();
   const {
-    user, tab, pathname, q, setQ, queue, idx, track, playing, cur, dur, shuffle, setShuffle, repeat, setRepeat, inList, cycleRepeat, likes, lists, open, setOpen,
+    user, tab, pathname, q, setQ, queue, idx, track, playing, cur, dur, shuffle, setShuffle, repeat, setRepeat, inList, cycleRepeat, openMenu, likes, lists, open, setOpen,
     pick, setPick, edit, setEdit, del, setDel, lm, setLm, menu, setMenu, more, setMore, lyr, offset, setOffset, toast, vol, setVol, searchEl,
     panel, setPanel, ctxName, mob, autoBusy, online, sheet, stage, liked, go_tab, loadLists, playNow, go, addQ, addNext, move, removeQ, clearQ,
     next, prev, toggle, like, openList, addToList, logout, mute, seekTo, openNow, closeSheet, onPanel, full, newList, editList, say,
@@ -73,11 +74,18 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   });
 
   const typeIn = (v: string) => { setQ(v); setFocus(true); setHi(-1); };
-  const submit = (text = q) => {
+  // Enter in the box: opens the results AND plays the best match (clicking "Search for ..." or a recent search only opens results)
+  const playTop = async (text: string) => {
+    let list: T[] = !sBusy && sugg.length && text === q.trim() ? sugg : [];
+    if (!list.length) { const d = await api('/api/search?q=' + encodeURIComponent(text)); list = d.error ? [] : (d.tracks || []); }
+    if (list[0]) { addRecent({ k: 't', t: list[0] }); playNow([list[0]], 0, `Search "${text}"`); } else say('No song found for that search');
+  };
+  const submit = (text = q, play = false) => {
     const t = text.trim(); if (!t) return;
     setQ(t); setFocus(false); setHi(-1); searchEl.current?.blur();
     addRecent({ k: 'q', q: t });
     router.push('/search?q=' + encodeURIComponent(t));
+    if (play) playTop(t);
   };
   const dropItems: Recent[] = q.trim() ? [{ k: 'q', q: q.trim() }, ...sugg.map((t) => ({ k: 't' as const, t }))] : recents;
   const pickItem = (it: Recent) => {
@@ -137,7 +145,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <Link className="glogo" href="/" aria-label="Vibe Hai home"><img src="/logo-wordmark.svg" alt="Vibe Hai" className="gl-big" width={160} height={40} /><img src="/logo-mark.svg" alt="" className="gl-small" aria-hidden="true" width={36} height={36} /></Link>
         <div className="gmid" ref={gmid}>
           <Link className={'homebtn' + (tab === 'Home' ? ' on' : '')} href="/" aria-label="Home" aria-current={tab === 'Home' ? 'page' : undefined}><Icon n="home" size={24} solid={tab === 'Home'} /></Link>
-          <form className={'sbox' + (sBusy ? ' busy' : '')} onSubmit={(e) => { e.preventDefault(); submit(); }} role="search">
+          <form className={'sbox' + (sBusy ? ' busy' : '')} onSubmit={(e) => { e.preventDefault(); submit(q, true); }} role="search">
             <Icon n="search" size={22} />
             <input ref={searchEl} placeholder="What do you want to play?" value={q} onChange={(e) => typeIn(e.target.value)} onFocus={onSearchFocus} onKeyDown={onSearchKey}
               aria-label="Search" aria-expanded={focus && dropItems.length > 0} aria-controls="sdrop" enterKeyHint="search" autoComplete="off" spellCheck={false} />
@@ -148,10 +156,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <div className="sdrop" id="sdrop" role="listbox" aria-label={q.trim() ? 'Suggestions' : 'Recent searches'}>
               {!q.trim() && <h4>Recent searches</h4>}
               {dropItems.map((it, n) => (
-                <div key={it.k === 't' ? 't' + it.t.id : 'q' + it.q} className={'sdrop-i' + (hi === n ? ' hi' : '')} role="option" aria-selected={hi === n} onMouseEnter={() => setHi(n)} onClick={() => pickItem(it)}>
+                <div key={it.k === 't' ? 't' + it.t.id : 'q' + it.q} className={'sdrop-i' + (hi === n ? ' hi' : '')} role="option" aria-selected={hi === n} onMouseEnter={() => setHi(n)} onClick={() => pickItem(it)} onContextMenu={(e) => { if (it.k === 't') openMenu(it.t, -1, 'search', e); }}>
                   {it.k === 't' ? <img src={it.t.thumb} alt="" loading="lazy" /> : <span className="sq"><Icon n="search" size={20} /></span>}
                   <div className="info">
-                    {it.k === 't' ? <><b>{it.t.title}</b><span>Song &middot; {it.t.artist}</span></> : <><b>{q.trim() ? <>Search for &ldquo;{it.q}&rdquo;</> : it.q}</b><span>{q.trim() ? 'Press Enter to see all results' : 'Search'}</span></>}
+                    {it.k === 't' ? <><b>{it.t.title}</b><span>Song &middot; {it.t.artist}</span></> : <><b>{q.trim() ? <>Search for &ldquo;{it.q}&rdquo;</> : it.q}</b><span>{q.trim() ? 'Press Enter to play the top match' : 'Search'}</span></>}
                   </div>
                   {!q.trim() ? <button type="button" className="ib rm" onClick={(e) => { e.stopPropagation(); saveRecents(recents.filter((x) => !sameR(x, it))); }} aria-label="Remove from recent searches"><Icon n="x" size={16} /></button> : <span />}
                 </div>
@@ -215,7 +223,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             onToggle={toggle} onPrev={prev} onNext={() => next()}
             onLike={() => track && like(track)} onMore={() => track && setMenu({ t: track, i: idx, ctx: 'search' })} onLyrics={() => setPanel('lyrics')} onClose={() => setPanel(null)} />}
           {A.qLoaded && panel === 'lyrics' && <LyricsPanel track={track} lyr={lyr} cur={cur} offset={offset} setOffset={setOffset} onSeek={seekTo} onClose={() => setPanel(null)} />}
-          {A.qLoaded && panel === 'queue' && <QueuePanel queue={queue} idx={idx} playing={playing} loading={autoBusy} ctxName={ctxName} onGo={go} onMove={move} onRemove={removeQ} onClear={clearQ} onMore={(t: T, i: number) => setMenu({ t, i, ctx: 'queue' })} onClose={() => setPanel(null)} />}
+          {A.qLoaded && panel === 'queue' && <QueuePanel queue={queue} idx={idx} playing={playing} loading={autoBusy} ctxName={ctxName} onGo={go} onMove={move} onRemove={removeQ} onClear={clearQ} onMore={(t: T, i: number, e?: any) => openMenu(t, i, 'queue', e)} onClose={() => setPanel(null)} />}
         </aside>
       )}
 
@@ -226,7 +234,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         onSeek={(f: number) => dur && seekTo(f * dur)} onSeekBy={(s: number) => seekTo(Math.max(0, Math.min(dur, cur + s)))}
         onVol={setVol} onMute={mute} onPanel={onPanel} onOpenNow={openNow} onFull={full}
         onLyrics={() => go_tab('Lyrics')} onQueue={() => go_tab('Queue')}
-        onMore={() => track && setMenu({ t: track, i: idx, ctx: 'search' })}
+        onMore={() => track && setMenu({ t: track, i: idx, ctx: 'search' })} onCtx={(e: any) => track && openMenu(track, idx, 'search', e)}
       />
 
       {/* phone mini player + tab bar */}
@@ -258,7 +266,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <div id="yt" />
 
       {/* dialogs */}
-      {menu && (
+      {menu && menu.x === undefined && (
         <Dialog onClose={() => setMenu(null)} title="Song options">
           <div className="dlg-song"><img src={menu.t.thumb} alt="" /><div><b>{menu.t.title}</b><span>{menu.t.artist}</span></div></div>
           <div className="dlg-list">
@@ -276,6 +284,26 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </div>
         </Dialog>
+      )}
+      {menu && menu.x !== undefined && menu.y !== undefined && (
+        <CtxMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
+          <div className="dlg-song ctx-song"><img src={menu.t.thumb} alt="" /><div><b>{menu.t.title}</b><span>{menu.t.artist}</span></div></div>
+          <div className="dlg-list">
+            <button onClick={() => { if (menu.ctx === 'queue' && menu.i >= 0) go(menu.i); else playNow([menu.t], 0, menu.ctx === 'search' ? 'Search' : ctxName); setMenu(null); }}><Icon n="play" solid size={18} />Play</button>
+            <button onClick={() => { addNext(menu.t); setMenu(null); }}><Icon n="next" size={18} />Play next</button>
+            <button onClick={() => { addQ(menu.t); setMenu(null); }}><Icon n="queue" size={18} />Add to queue</button>
+            <button onClick={() => { setPick(menu.t); setMenu(null); }}><Icon n="plus" size={18} />Add to playlist</button>
+            <button onClick={() => { like(menu.t); setMenu(null); }}><Icon n={liked(menu.t.id) ? 'check' : 'heart'} size={18} />{liked(menu.t.id) ? 'Remove from Liked Songs' : 'Add to Liked Songs'}</button>
+            {menu.ctx === 'queue' && <>
+              {menu.i > 0 && <button onClick={() => { move(menu.i, menu.i - 1); setMenu(null); }}><Icon n="up" size={18} />Move up</button>}
+              {menu.i < queue.length - 1 && <button onClick={() => { move(menu.i, menu.i + 1); setMenu(null); }}><Icon n="down" size={18} />Move down</button>}
+              <button className="danger" onClick={() => { removeQ(menu.i); setMenu(null); }}><Icon n="trash" size={18} />Remove from queue</button>
+            </>}
+            {menu.ctx === 'list' && open && (
+              <button className="danger" onClick={async () => { await api(`/api/playlists/${open.id}/tracks?row=${menu.t.row}`, 'DELETE'); setMenu(null); openList(open.id); loadLists(); }}><Icon n="trash" size={18} />Remove from this playlist</button>
+            )}
+          </div>
+        </CtxMenu>
       )}
       {pick && (
         <Dialog onClose={() => setPick(null)} title="Add to playlist">

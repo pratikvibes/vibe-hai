@@ -99,12 +99,12 @@ export function QueuePanel({ queue, idx, playing, loading, ctxName, onGo, onMove
   const row = ({ t, i }: { t: T; i: number }) => (
     <div key={t.id + '-' + i} className={'qrow' + (over === i ? ' over' : '') + (t.auto ? ' auto' : '')} draggable
       onDragStart={() => { from.current = i; }} onDragOver={(e) => { e.preventDefault(); setOver(i); }} onDragLeave={() => setOver(null)}
-      onDrop={() => { if (from.current !== null) onMove(from.current, i); from.current = null; setOver(null); }} onDragEnd={() => { from.current = null; setOver(null); }}>
+      onContextMenu={(e) => onMore(t, i, e)} onDrop={() => { if (from.current !== null) onMove(from.current, i); from.current = null; setOver(null); }} onDragEnd={() => { from.current = null; setOver(null); }}>
       <span className="grip" aria-hidden="true"><Icon n="grip" size={16} /></span>
       <button className="qplay" onClick={() => onGo(i)} aria-label={`Play ${t.title}`}>
         <img src={t.thumb} alt="" loading="lazy" /><span className="qp"><Icon n="play" solid size={16} /></span>
       </button>
-      <div className="info" onClick={() => onGo(i)}><b>{t.title}</b><span>{t.artist}{t.auto && <em className="sug">Suggested</em>}</span></div>
+      <div className="info" onClick={() => onGo(i)}><b>{t.title}</b><span>{t.artist}</span></div>
       <div className="qact">
         <button className="ib mo" onClick={() => onMore(t, i)} aria-label="Song options"><Icon n="more" size={18} /></button>
         <button className="ib mo" onClick={() => onRemove(i)} aria-label="Remove from queue"><Icon n="x" size={16} /></button>
@@ -118,7 +118,7 @@ export function QueuePanel({ queue, idx, playing, loading, ctxName, onGo, onMove
       <div className="qwrap">
         {cur && (<>
           <h4 className="qh">Now playing</h4>
-          <div className="qrow cur">
+          <div className="qrow cur" onContextMenu={(e) => onMore(cur, idx, e)}>
             <span className="qplay"><img src={cur.thumb} alt="" />{playing && <span className="qp on"><span className="eq"><i /><i /><i /></span></span>}</span>
             <div className="info"><b>{cur.title}</b><span>{cur.artist}</span></div>
           </div>

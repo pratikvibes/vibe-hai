@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import Link from 'next/link';
 import Icon from './Icon';
 import { SkelRows } from './Rows';
+import { useApp } from './AppProvider';
 import { api, MAX_LIST, type T } from '@/lib/types';
 
 /* ---------- Dialog = smart drop-down ----------
@@ -283,6 +284,7 @@ export function Stats({ stats }: any) {
 
 /* ---------- "Let's find something for your playlist" (live search + Add) ---------- */
 export function AddSongs({ playlistId, full, have, onAdd }: { playlistId: number; full: boolean; have: Set<string>; onAdd: (t: T) => Promise<void> }) {
+  const { openMenu } = useApp();
   const [q, setQ] = useState(''); const [res, setRes] = useState<T[]>([]); const [busy, setBusy] = useState(false);
   useEffect(() => {
     const text = q.trim();
@@ -298,7 +300,7 @@ export function AddSongs({ playlistId, full, have, onAdd }: { playlistId: number
       {full && <p className="mute pad">This playlist is full ({MAX_LIST} songs max).</p>}
       {busy && !res.length && <SkelRows n={4} label="Searching" />}
       {res.map((t) => (
-        <div className="arow" key={t.id}>
+        <div className="arow" key={t.id} onContextMenu={(e) => openMenu(t, 0, 'search', e)}>
           <img src={t.thumb} alt="" loading="lazy" />
           <div className="info"><b>{t.title}</b><span>{t.artist}</span></div>
           <button className="btn sm" disabled={full || have.has(t.id)} onClick={() => onAdd(t)}>{have.has(t.id) ? 'Added' : 'Add'}</button>

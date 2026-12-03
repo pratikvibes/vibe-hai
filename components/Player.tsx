@@ -64,7 +64,7 @@ export default function Player(p: any) {
   return (
     <>
       <footer className={'pbar' + (playing ? ' on' : '')} aria-label="Player">
-        <div className="pl">
+        <div className="pl" onContextMenu={p.onCtx}>
           {track ? (
             <>
               <button className="pl-cover" onClick={p.onOpenNow} aria-label="Open Now playing" title="Open Now playing">
