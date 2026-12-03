@@ -1,3 +1,4 @@
+export const maxDuration = 30;
 import { spotifyPlaylist } from '@/lib/music'; import { getUserId, json, unauth } from '@/lib/auth';
 export async function POST(req: Request) {
   if (!(await getUserId())) return unauth();

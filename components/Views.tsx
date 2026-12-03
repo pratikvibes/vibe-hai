@@ -22,6 +22,9 @@ if (typeof document !== 'undefined' && !(window as any).__vhAnchor) {
 }
 
 const GAP = 6, EDGE = 8;
+/* The desktop UI runs under html{zoom:.9}. getBoundingClientRect() and window.inner* are in screen pixels, but
+   left/top on a fixed box are scaled by the zoom, so using them raw puts pop-ups too far left/up. Divide by this. */
+export const pageZoom = () => { const z = parseFloat(getComputedStyle(document.documentElement).zoom); return z > 0 ? z : 1; };
 export function Dialog({ onClose, title, children, wide }: any) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number; maxH: number; origin: string; up: boolean } | null>(null);
@@ -32,9 +35,10 @@ export function Dialog({ onClose, title, children, wide }: any) {
 
   const place = useCallback(() => {
     const el = box.current; if (!el) return;
-    const vw = window.innerWidth, vh = window.innerHeight;
+    const z = pageZoom();
+    const vw = window.innerWidth / z, vh = window.innerHeight / z;
     const w = el.offsetWidth, h = el.scrollHeight;
-    const an = a.current;
+    const an = a.current && { l: a.current.l / z, t: a.current.t / z, r: a.current.r / z, b: a.current.b / z };
     if (!an) { // no button to hang from: drop from the top centre
       const top = Math.max(EDGE, Math.min(80, vh - h - EDGE));
       return setPos({ left: Math.max(EDGE, (vw - w) / 2), top, maxH: vh - top - EDGE, origin: '50% 0', up: false });
@@ -153,43 +157,102 @@ export function EditorPage({ init, close, saved, heading }: any) {
 }
 
 /* ---------- Spotify import ---------- */
+/** Turn pasted text or an Exportify CSV into songs. Lines look like "Artist - Title" (or just a title). */
+function parseSongs(text: string): { title: string; artist: string }[] {
+  const rows: string[][] = []; let row: string[] = [], cell = '', q = false;
+  const clean = text.replace(/^﻿/, '');
+  for (let i = 0; i < clean.length; i++) {
+    const c = clean[i];
+    if (q) { if (c === '"') { if (clean[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && clean[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  const head = (rows[0] || []).map((h) => h.trim().toLowerCase());
+  const ti = head.findIndex((h) => h === 'track name' || h === 'title' || h === 'name' || h === 'song');
+  const ai = head.findIndex((h) => h.startsWith('artist'));
+  if (ti >= 0 && ai >= 0) { // Exportify / similar CSV
+    return rows.slice(1).map((r) => ({ title: (r[ti] || '').trim(), artist: (r[ai] || '').split(/;|,/)[0].trim() })).filter((x) => x.title);
+  }
+  return clean.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => {
+    const m = l.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+    return m ? { artist: m[1].trim(), title: m[2].trim() } : { artist: '', title: l };
+  });
+}
+
 export function Import({ lists, say, reload }: any) {
+  const [mode, setMode] = useState<'link' | 'paste'>('link');
   const [url, setUrl] = useState('');
+  const [text, setText] = useState('');
   const [target, setTarget] = useState('new');
   const [p, setP] = useState<any>(null);
   const [miss, setMiss] = useState<string[]>([]);
+  const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [doneId, setDoneId] = useState<number | null>(null);
+  const stop = useRef(false);
+
+  const onFile = async (f?: File | null) => { if (f) { setText(await f.text()); setMode('paste'); } };
 
   async function run() {
-    setBusy(true); setMiss([]); setP(null); setDoneId(null);
-    const d = await api('/api/import/spotify', 'POST', { url });
-    if (d.error) { setBusy(false); return say(d.error); }
+    setBusy(true); setMiss([]); setP(null); setDoneId(null); setNote(''); stop.current = false;
+    let name = 'Imported songs', list: { title: string; artist: string }[] = [], partial = false;
+    if (mode === 'link') {
+      const d = await api('/api/import/spotify', 'POST', { url });
+      if (d.error) { setBusy(false); return say(d.error); }
+      name = d.name; list = d.tracks; partial = !!d.partial;
+    } else {
+      list = parseSongs(text);
+      if (!list.length) { setBusy(false); return say('No songs found in that text'); }
+    }
     const room = target === 'new' ? MAX_LIST : Math.max(0, MAX_LIST - (lists.find((l: any) => l.id === +target)?.count || 0));
-    const tracks = d.tracks.slice(0, room);
-    const m: string[] = d.tracks.length > room ? [`${d.tracks.length - room} songs skipped: a playlist holds ${MAX_LIST} songs at most`] : [];
+    const tracks = list.slice(0, room);
+    const m: string[] = list.length > room ? [`${list.length - room} songs skipped: a playlist holds ${MAX_LIST} songs at most`] : [];
     if (!tracks.length) { setBusy(false); return say(`That playlist is already full (${MAX_LIST} songs)`); }
-    const id = target === 'new' ? (await api('/api/playlists', 'POST', { name: d.name })).id : +target;
+    if (partial) setNote(`Spotify's link only shared the first ${list.length} songs. To get every song, use "Paste a song list" (export your playlist as CSV with Exportify) since Spotify no longer lets apps read the full song list of a playlist from its link.`);
+    const created = target === 'new' ? await api('/api/playlists', 'POST', { name: name === 'Imported songs' ? 'Imported songs' : name }) : null;
+    if (created && !created.id) { setBusy(false); return say(created.error || 'Could not create the playlist'); }
+    const id = created ? created.id : +target;
     setP({ done: 0, total: tracks.length });
     for (let i = 0; i < tracks.length; i += 5) {
-      const r = await api('/api/import/match', 'POST', { playlistId: id, tracks: tracks.slice(i, i + 5) });
-      m.push(...(r.missed || []));
+      if (stop.current) break;
+      const batch = tracks.slice(i, i + 5);
+      let r = await api('/api/import/match', 'POST', { playlistId: id, tracks: batch });
+      if (r.error && !r.missed) { await new Promise((ok) => setTimeout(ok, 1200)); r = await api('/api/import/match', 'POST', { playlistId: id, tracks: batch }); } // one retry; a hiccup must not drop 5 songs
+      if (r.error && !r.missed) m.push(...batch.map((t) => `${t.artist ? t.artist + ' - ' : ''}${t.title} (network problem)`));
+      else m.push(...(r.missed || []));
       setP({ done: Math.min(i + 5, tracks.length), total: tracks.length });
       if (r.full) break;
     }
-    setMiss(m); setBusy(false); setDoneId(id); reload(); say('Import finished');
+    setMiss(m); setBusy(false); setDoneId(id); reload(); say(stop.current ? 'Import stopped. Songs so far are saved' : 'Import finished');
   }
 
   const pct = p ? (p.done / p.total) * 100 : 0;
+  const ready = mode === 'link' ? !!url.trim() : !!text.trim();
   return (
     <div className="import">
-      <p className="sub">Paste a public Spotify playlist link. Each song is matched to a YouTube video you can play here.</p>
+      <p className="sub">Bring a playlist over. Each song is matched to a YouTube video you can play here.</p>
+      <div className="chips" role="tablist" aria-label="Import method">
+        <button className={'chip' + (mode === 'link' ? ' on' : '')} role="tab" aria-selected={mode === 'link'} onClick={() => setMode('link')}>Spotify link</button>
+        <button className={'chip' + (mode === 'paste' ? ' on' : '')} role="tab" aria-selected={mode === 'paste'} onClick={() => setMode('paste')}>Paste a song list</button>
+      </div>
       <section className="step"><span className="stepn">01</span>
-        <label className="field">
-          <span>Playlist link</span>
-          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://open.spotify.com/playlist/..." inputMode="url" autoCapitalize="none" spellCheck={false} />
-          <small>Public playlists only &middot; up to 500 songs &middot; Spotify&apos;s embed shows about the first 100</small>
-        </label>
+        {mode === 'link' ? (
+          <label className="field">
+            <span>Playlist link</span>
+            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://open.spotify.com/playlist/..." inputMode="url" autoCapitalize="none" spellCheck={false} />
+            <small>Public playlists only &middot; up to {MAX_LIST} songs &middot; Spotify&apos;s link shares only the first 100. Have more? Use &ldquo;Paste a song list&rdquo; with an Exportify CSV.</small>
+          </label>
+        ) : (
+          <label className="field">
+            <span>Songs (one per line, &ldquo;Artist - Title&rdquo;) or a CSV file</span>
+            <textarea className="paste" rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder={'Arijit Singh - Tum Hi Ho\nThe Weeknd - Blinding Lights'} spellCheck={false} />
+            <small>{text.trim() ? `${parseSongs(text).length} songs found` : 'Tip: export your Spotify playlist with Exportify (exportify.net) and upload the CSV here. All 400 songs work.'}</small>
+            <input type="file" accept=".csv,.txt,text/csv,text/plain" onChange={(e) => onFile(e.target.files?.[0])} aria-label="Upload a CSV or text file" />
+          </label>
+        )}
       </section>
       <section className="step"><span className="stepn">02</span>
         <label className="field">
@@ -202,20 +265,22 @@ export function Import({ lists, say, reload }: any) {
       </section>
       <section className="step"><span className="stepn">03</span>
         <div className="step-b">
-          <button className="btn solid wide-sm" disabled={busy || !url.trim()} onClick={run}>{busy ? 'Importing' : 'Import playlist'}</button>
+          <button className="btn solid wide-sm" disabled={busy || !ready} onClick={run}>{busy ? 'Importing' : 'Import playlist'}</button>
+          {busy && p && <button className="btn" onClick={() => { stop.current = true; }}>Stop</button>}
           {p && (
             <div className="prog" aria-live="polite">
               <div className="meter"><i style={{ width: pct + '%' }} /></div>
-              <p className="mute"><b className="pxn">{p.done} / {p.total}</b> songs matched</p>
+              <p className="mute"><b className="pxn">{p.done} / {p.total}</b> songs matched{busy && p.total > 50 ? ' · big playlists take a few minutes, keep this page open' : ''}</p>
             </div>
           )}
           {doneId && !busy && <Link className="btn" href={'/playlist/' + doneId}>Open playlist</Link>}
         </div>
       </section>
+      {note && <p className="warn small" role="status">{note}</p>}
       {miss.length > 0 && (
         <details className="missed">
           <summary>Could not match {miss.length} {miss.length === 1 ? 'song' : 'songs'}</summary>
-          {miss.map((m) => <p key={m}>{m}</p>)}
+          {miss.map((m, i) => <p key={m + i}>{m}</p>)}
         </details>
       )}
     </div>

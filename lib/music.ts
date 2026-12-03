@@ -285,14 +285,66 @@ export async function getLyrics(title: string, artist: string, duration = 0) {
 }
 
 /* ---------------- spotify import ---------------- */
+export type SpTrack = { title: string; artist: string };
+
+/** Spotify's own API gives the WHOLE playlist (the public embed page only shows the first ~100). Needs a free app's
+    SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in the environment; without them we fall back to the embed page. */
+async function spotifyApi(id: string): Promise<{ name: string; tracks: SpTrack[] } | null> {
+  const cid = process.env.SPOTIFY_CLIENT_ID, sec = process.env.SPOTIFY_CLIENT_SECRET;
+  if (!cid || !sec) return null;
+  try {
+    const tr = await fetch('https://accounts.spotify.com/api/token', {
+      method: 'POST', signal: AbortSignal.timeout(8000),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: 'Basic ' + Buffer.from(`${cid}:${sec}`).toString('base64') },
+      body: 'grant_type=client_credentials',
+    });
+    if (!tr.ok) return null;
+    const token = (await tr.json()).access_token as string;
+    const H = { Authorization: 'Bearer ' + token };
+    const meta = await fetch(`https://api.spotify.com/v1/playlists/${id}?fields=name`, { headers: H, signal: AbortSignal.timeout(8000) });
+    if (!meta.ok) return null;
+    const name = (await meta.json()).name as string;
+    const tracks: SpTrack[] = [];
+    // Spotify renamed /tracks to /items in 2026 (and each entry's `track` to `item`): try the new one, then the old one.
+    // For playlists the app owner doesn't own or collaborate on, Spotify now returns no songs here, so we fall back to the embed page.
+    for (let off = 0; off < 500; off += 100) {
+      let r = await fetch(`https://api.spotify.com/v1/playlists/${id}/items?limit=100&offset=${off}`, { headers: H, signal: AbortSignal.timeout(10000) });
+      if (!r.ok) r = await fetch(`https://api.spotify.com/v1/playlists/${id}/tracks?limit=100&offset=${off}`, { headers: H, signal: AbortSignal.timeout(10000) });
+      if (!r.ok) break;
+      const j: any = await r.json();
+      for (const it of j.items || []) { const t = it?.item || it?.track; if (t?.name) tracks.push({ title: t.name, artist: (t.artists || []).map((a: any) => a.name).join(', ') }); }
+      if (!j.next) break;
+    }
+    return tracks.length ? { name, tracks } : null;
+  } catch { return null; }
+}
+
+/** find an array called trackList anywhere in the embed page data (Spotify moves it around now and then) */
+function findTrackList(o: any, depth = 0): { list: any[]; owner: any } | null {
+  if (!o || typeof o !== 'object' || depth > 8) return null;
+  if (Array.isArray(o.trackList) && o.trackList.length) return { list: o.trackList, owner: o };
+  for (const k of Object.keys(o)) { const r = findTrackList(o[k], depth + 1); if (r) return r; }
+  return null;
+}
+
 export async function spotifyPlaylist(url: string) {
-  const m = url.match(/playlist\/([A-Za-z0-9]+)/);
-  if (!m) throw new Error('Paste a Spotify playlist link');
-  const html = await (await fetch(`https://open.spotify.com/embed/playlist/${m[1]}`, { headers: { 'User-Agent': 'Mozilla/5.0' } })).text();
+  const m = url.match(/playlist[/:]([A-Za-z0-9]{10,})/);
+  if (!m) throw new Error('Paste a Spotify playlist link (it looks like open.spotify.com/playlist/...)');
+  const full = await spotifyApi(m[1]);
+  if (full) return { ...full, partial: false };
+
+  let html = '';
+  try {
+    const r = await fetch(`https://open.spotify.com/embed/playlist/${m[1]}`, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw new Error('status ' + r.status);
+    html = await r.text();
+  } catch (e: any) { throw new Error('Could not reach Spotify (' + (e?.name === 'TimeoutError' ? 'timed out' : e?.message || 'network') + '). Try again, or use "Paste a song list" below.'); }
   const j = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-  if (!j) throw new Error('Could not read this playlist (is it public?)');
-  const e = JSON.parse(j[1])?.props?.pageProps?.state?.data?.entity;
-  const tracks = (e?.trackList || []).map((t: any) => ({ title: t.title, artist: t.subtitle }));
+  if (!j) throw new Error('Could not read this playlist (is it public?). You can also use "Paste a song list" below.');
+  let data: any; try { data = JSON.parse(j[1]); } catch { throw new Error('Spotify sent an unreadable page. Try again, or use "Paste a song list" below.'); }
+  const found = findTrackList(data);
+  const e = found?.owner;
+  const tracks: SpTrack[] = (found?.list || []).filter((t: any) => t?.title).map((t: any) => ({ title: t.title, artist: t.subtitle || '' }));
   if (!tracks.length) throw new Error('No tracks found. The playlist must be public.');
-  return { name: e?.name || 'Spotify import', tracks };
+  return { name: e?.name || data?.props?.pageProps?.state?.data?.entity?.name || 'Spotify import', tracks, partial: tracks.length >= 100 };
 }

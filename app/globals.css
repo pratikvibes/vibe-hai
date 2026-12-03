@@ -935,3 +935,7 @@ kbd{display:inline-block;min-width:28px;padding:3px 8px;border:1.5px solid var(-
 /* reduce motion: the setting, or the system preference */
 html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{animation-duration:.001ms!important;animation-iteration-count:1!important;animation-delay:0s!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;animation-delay:0s!important;transition-duration:.001ms!important;scroll-behavior:auto!important}}
+.import .chips{margin-bottom:16px}
+.import .paste{width:100%;resize:vertical;min-height:140px;padding:12px 14px;border-radius:var(--r-sm);background:var(--bg-2);border:1px solid var(--line);color:var(--text);line-height:1.5}
+.import .paste:focus{border-color:var(--accent);outline:0}
+.import input[type=file]{margin-top:10px;color:var(--text-2);font-size:13px}

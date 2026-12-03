@@ -6,9 +6,12 @@ export default function CtxMenu({ x, y, onClose, children }: { x: number; y: num
   const el = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y, ready: false });
   useLayoutEffect(() => {
-    const r = el.current?.getBoundingClientRect(); if (!r) return;
+    const node = el.current; if (!node) return;
     const m = 8;
-    setPos({ x: Math.max(m, Math.min(x, window.innerWidth - r.width - m)), y: Math.max(m, Math.min(y, window.innerHeight - r.height - m)), ready: true });
+    // html{zoom:.9} on desktop: mouse + window sizes are in screen px, left/top are scaled by the zoom
+    const z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+    const w = node.offsetWidth, h = node.offsetHeight, vw = window.innerWidth / z, vh = window.innerHeight / z;
+    setPos({ x: Math.max(m, Math.min(x / z, vw - w - m)), y: Math.max(m, Math.min(y / z, vh - h - m)), ready: true });
   }, [x, y]);
   useEffect(() => {
     const down = (e: MouseEvent) => { if (el.current && !el.current.contains(e.target as Node)) onClose(); };
