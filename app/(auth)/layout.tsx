@@ -6,7 +6,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
   return (
     <main className="auth2">
       <aside className="auth2-brand">
-        <Logo kind="word" reveal />
+        <Logo kind="word" />
         <div className="auth2-stage">
           <div className="auth2-cd"><BrandCd /></div>
           <div className="auth2-eq" aria-hidden="true">{Array.from({ length: 24 }, (_, i) => <i key={i} />)}</div>

@@ -4,9 +4,10 @@ import { useRouter } from 'next/navigation';
 import Icon from '@/components/Icon';
 import { useApp, useTitle } from '@/components/AppProvider';
 import { CATS, Cover, Empty } from '@/components/Rows';
+import { SkelCards, SkelQuick } from '@/components/Skeletons';
 
 export default function Home() {
-  const { queue, track, playing, lists, go, toggle } = useApp();
+  const { queue, track, playing, lists, go, toggle, qLoaded, listsReady } = useApp();
   const router = useRouter();
   useTitle('Vibe Hai');
   const hr = new Date().getHours();
@@ -28,14 +29,16 @@ export default function Home() {
         </section>
       )}
 
-      <div className="quick">
+      {!listsReady ? <SkelQuick n={4} /> : <div className="quick">
         <Link href="/liked"><span className="cv liked"><Icon n="heart" solid size={22} /></span><b>Liked Songs</b></Link>
         {lists.slice(0, 7).map((p: any) => (
           <Link key={p.id} href={'/playlist/' + p.id} prefetch={false}><Cover p={p} size={22} /><b>{p.name}</b></Link>
         ))}
-      </div>
+      </div>}
 
-      {queue.length > 0 ? (
+      {!qLoaded ? (
+        <section aria-busy="true"><span className="vh" role="status">Loading your queue</span><i className="sk h2-sk" /><SkelCards n={6} snap /></section>
+      ) : queue.length > 0 ? (
         <section>
           <h2 className="sec">Jump back in</h2>
           <div className="cards snap">

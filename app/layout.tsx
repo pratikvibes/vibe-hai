@@ -1,10 +1,11 @@
 import './globals.css';
 import type { Metadata, Viewport } from 'next';
-import { Inter, Pixelify_Sans } from 'next/font/google';
+import { Inter } from 'next/font/google';
 
-/* Two voices: Pixelify Sans for titles, labels and numbers; Inter for anything you read. */
-const sans = Inter({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--f-sans', display: 'swap' });
-const display = Pixelify_Sans({ subsets: ['latin'], weight: ['500', '600', '700'], variable: '--f-display', display: 'swap' });
+/* One typeface for the whole app (Inter), so nothing ever looks mismatched.
+   The variable class MUST sit on <html>: globals.css reads --f-sans on :root, and a variable
+   declared on <body> is invisible there, which made every page fall back to Times. */
+const sans = Inter({ subsets: ['latin'], weight: ['400', '500', '600', '700', '800'], variable: '--f-sans', display: 'swap' });
 
 const DESC = 'Your music. Your queue. Your vibe.';
 export const metadata: Metadata = {
@@ -18,8 +19,8 @@ export const viewport: Viewport = { themeColor: '#07070A', colorScheme: 'dark', 
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" style={{ colorScheme: 'dark' }}>
-      <body className={`${sans.variable} ${display.variable}`}>{children}</body>
+    <html lang="en" className={sans.variable} style={{ colorScheme: 'dark' }}>
+      <body>{children}</body>
     </html>
   );
 }

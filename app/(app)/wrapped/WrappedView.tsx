@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useTitle } from '@/components/AppProvider';
 import { Empty } from '@/components/Rows';
 import { Stats } from '@/components/Views';
+import { SkelStats } from '@/components/Skeletons';
 import { api } from '@/lib/types';
 
 const RANGES = ['month', 'year', 'all'];
@@ -18,7 +19,7 @@ export default function WrappedView() {
     <>
       <h1 className="title">Your Wrapped</h1>
       <div className="chips">{RANGES.map((x) => <button key={x} className={'chip' + (range === x ? ' on' : '')} aria-pressed={range === x} onClick={() => router.replace(x === 'all' ? '/wrapped' : '/wrapped?range=' + x)}>{x === 'all' ? 'All time' : 'Last ' + x}</button>)}</div>
-      {!stats && <div className="cells" aria-busy="true"><span className="vh" role="status">Counting</span>{[0, 1, 2, 3].map((i) => <div className="cell" key={i}><i className="sk l3" /><i className="sk l2" /></div>)}</div>}
+      {!stats && <SkelStats />}
       {stats && (stats.plays
         ? <Stats stats={stats} />
         : <Empty title="No plays yet" body="A song counts after 30 seconds of listening. Play a few and come back." href="/search" action="Search" />)}

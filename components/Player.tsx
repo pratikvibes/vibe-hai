@@ -2,6 +2,7 @@
 import { useRef, useState } from 'react';
 import Icon from './Icon';
 import CdPlayer from './CdPlayer';
+import { SkelNowPlaying } from './Skeletons';
 import { fmt } from '@/lib/types';
 
 /* ---------- Seek bar ---------- */
@@ -77,6 +78,8 @@ export default function Player(p: any) {
                 <Icon n={liked ? 'check' : 'plus'} size={18} />
               </button>
             </>
+          ) : p.loading ? (
+            <SkelNowPlaying />
           ) : (
             <span className="mute">Search for a song to start vibing</span>
           )}

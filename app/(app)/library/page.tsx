@@ -4,23 +4,25 @@ import { useState } from 'react';
 import Icon from '@/components/Icon';
 import { useApp, useTitle } from '@/components/AppProvider';
 import { Cover, Empty, countOf } from '@/components/Rows';
+import { SkelCards } from '@/components/Skeletons';
 import { total, totalSecs } from '@/lib/types';
 
 export default function Library() {
-  const { lists, likes, newList } = useApp();
+  const { lists, likes, newList, listsReady, likesReady } = useApp();
   const [f, setF] = useState<'' | 'lists' | 'liked'>('');
   useTitle('Your Library · Vibe Hai');
   return (
     <>
       <h1 className="title">Your Library</h1>
       <div className="bar-actions">
-        <span className="mute">{lists.length} {lists.length === 1 ? 'playlist' : 'playlists'}</span>
+        <span className="mute">{listsReady ? `${lists.length} ${lists.length === 1 ? 'playlist' : 'playlists'}` : <i className="sk l2 inline-sk" aria-hidden="true" />}</span>
         <button className="btn solid sm" onClick={newList}><Icon n="plus" size={16} />New playlist</button>
       </div>
       <div className="chips">
         <button className={'chip' + (f === 'lists' ? ' on' : '')} onClick={() => setF(f === 'lists' ? '' : 'lists')}>Playlists</button>
         <button className={'chip' + (f === 'liked' ? ' on' : '')} onClick={() => setF(f === 'liked' ? '' : 'liked')}>Liked</button>
       </div>
+      {(!listsReady || !likesReady) ? <SkelCards n={8} /> : <>
       {!lists.length && f !== 'liked' && <Empty title="Make your first playlist" body="Give it a name and a cover. A playlist holds up to 500 songs." />}
       <div className="cards">
         {f !== 'lists' && (
@@ -36,7 +38,7 @@ export default function Library() {
           </Link>
         ))}
         {f !== 'liked' && <button className="card newcard" onClick={newList}><div className="art"><span className="cv big dashed"><Icon n="plus" size={40} /></span></div><b>New playlist</b><span>Name it, add a cover</span></button>}
-      </div>
+      </div></>}
     </>
   );
 }

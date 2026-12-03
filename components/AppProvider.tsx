@@ -1,7 +1,7 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import Logo from './Logo';
+import ShellSkeleton from './Skeletons';
 import { createKeepAlive } from '@/lib/keepalive';
 import { T, Lyr, api } from '@/lib/types';
 
@@ -46,7 +46,7 @@ export default function AppProvider({ children }: { children: React.ReactNode })
       if (!d.user) router.replace('/login?next=' + encodeURIComponent(window.location.pathname + window.location.search));
     }).catch(() => setUser(null));
   }, []); // eslint-disable-line
-  if (!user) return <div className="boot"><Logo kind="mark" reveal /><div className="boot-eq" aria-hidden="true"><i /><i /><i /></div></div>;
+  if (!user) return <ShellSkeleton />; // the app frame as a skeleton while we check who you are (no logo loader)
   return <Engine user={user} setUser={setUser}>{children}</Engine>;
 }
 
@@ -69,6 +69,8 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   const [mob, setMob] = useState(() => (typeof window !== 'undefined' ? window.matchMedia('(max-width: 899.98px)').matches : false));
   const [autoplay, setAutoplayState] = useState(true); const [autoBusy, setAutoBusy] = useState(false);
   const [qLoaded, setQLoaded] = useState(false); const [online, setOnline] = useState(true);
+  const [likesReady, setLikesReady] = useState(false); const [listsReady, setListsReady] = useState(false); // false = still loading: pages show skeletons, not "empty"
+
   const resume = useRef<{ id?: string; pos: number; play: boolean } | null>(null), curRef = useRef(0), playRef = useRef(false), idxRef = useRef(0);
   const yt = useRef<any>(null), started = useRef(false), loaded = useRef(false), logged = useRef(''), nextRef = useRef<any>(null);
   const toastT = useRef<any>(null), act = useRef<any>({}), stage = useRef<HTMLDivElement>(null);
@@ -83,9 +85,9 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   const liked = (id: string) => likes.some((l) => l.id === id);
   const go_tab = (k: string) => { router.push(PATH[k] ?? '/'); setMore(false); };
 
-  const loadLists = useCallback(async () => setLists((await api('/api/playlists')).playlists || []), []);
+  const loadLists = useCallback(async () => { setLists((await api('/api/playlists')).playlists || []); setListsReady(true); }, []);
   useEffect(() => {
-    api('/api/likes').then((d) => setLikes(d.tracks || []));
+    api('/api/likes').then((d) => { setLikes(d.tracks || []); setLikesReady(true); });
     loadLists();
     api('/api/queue').then((d) => {
       const items: T[] = d.items || [], i = d.idx || 0; let pos = d.pos || 0, play = false;
@@ -320,7 +322,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
     user, setUser, tab, pathname, q, setQ, queue, idx, track, playing, cur, dur, shuffle, setShuffle, repeat, setRepeat,
     likes, lists, open, setOpen, pick, setPick, edit, setEdit, del, setDel, lm, setLm, menu, setMenu, more, setMore,
     lyr, offset, setOffset, toast, vol, setVol, searchEl, panel, setPanel, ctxName, mob, autoplay, setAutoplay, autoBusy,
-    qLoaded, online, sheet, stage, say, liked, go_tab, loadLists, playNow, go, addQ, addNext, move, removeQ, clearQ, next, prev,
+    qLoaded, likesReady, listsReady, online, sheet, stage, say, liked, go_tab, loadLists, playNow, go, addQ, addNext, move, removeQ, clearQ, next, prev,
     toggle, like, openList, addToList, logout, mute, focusSearch, openFromLib, seekTo, openNow, closeSheet, onPanel, full, newList, editList,
   };
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;

@@ -56,7 +56,7 @@ export function NowPanel({ track, ctx, liked, lyr, cur, dur, no, playing, offset
           </div>
         </div>
       ) : (
-        <div className="dock-empty"><img src="/logo-icon.png" alt="" /><p>Play a song and its cover and lyrics show up here.</p></div>
+        <div className="dock-empty"><img src="/logo-mark.svg" alt="" width={72} height={72} /><p>Play a song and its cover and lyrics show up here.</p></div>
       )}
     </>
   );
@@ -67,7 +67,7 @@ export function LyricsPanel({ track, lyr, cur, offset, setOffset, onSeek, onClos
   return (
     <>
       {onClose && <div className="dock-h"><h3>Lyrics</h3><button className="ib" onClick={onClose} aria-label="Close panel"><Icon n="x" size={18} /></button></div>}
-      {!track ? <div className="dock-empty"><img src="/logo-icon.png" alt="" /><p>Play a song and its lyrics follow along here.</p></div> : (
+      {!track ? <div className="dock-empty"><img src="/logo-mark.svg" alt="" width={72} height={72} /><p>Play a song and its lyrics follow along here.</p></div> : (
         <>
           <div className="lyr-top">
             <div className="info"><b>{track.title}</b><span>{track.artist}</span></div>
@@ -129,7 +129,7 @@ export function QueuePanel({ queue, idx, playing, loading, ctxName, onGo, onMove
           <h4 className="qh">Next from: Autoplay<span> &middot; picked from your taste</span></h4>
           {auto.map(row)}
         </>)}
-        {!cur && <div className="dock-empty"><img src="/logo-icon.png" alt="" /><p>Your queue is empty. Search for a song to start.</p><Link className="btn solid sm" href="/search">Search</Link></div>}
+        {!cur && <div className="dock-empty"><img src="/logo-mark.svg" alt="" width={72} height={72} /><p>Your queue is empty. Search for a song to start.</p><Link className="btn solid sm" href="/search">Search</Link></div>}
         {cur && !rest.length && <p className="mute pad" aria-live="polite">{loading ? 'Finding more songs for you...' : 'That is the end of your queue.'}</p>}
         {cur && rest.length > 0 && loading && <p className="mute pad">Finding more songs for you...</p>}
       </div>

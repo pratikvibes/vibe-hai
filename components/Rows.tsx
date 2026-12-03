@@ -22,18 +22,7 @@ export function Empty({ title, body, href, action }: { title: string; body: stri
   );
 }
 
-export function SkelRows({ n = 8, label = 'Loading' }: { n?: number; label?: string }) {
-  return (
-    <div className="skel-list" aria-busy="true">
-      <span className="vh" role="status">{label}</span>
-      {Array.from({ length: n }, (_, i) => <div className="skel-row" key={i}><i className="sk sq" /><div><i className="sk l1" /><i className="sk l2" /></div></div>)}
-    </div>
-  );
-}
-
-export function SkelHero() {
-  return <div className="hero skel-hero" aria-hidden="true"><i className="sk cvbox" /><div className="hero-t"><i className="sk l2" /><i className="sk l3" /></div></div>;
-}
+export { SkelRows, SkelHero } from './Skeletons';
 
 export function THead({ dated = false }: { dated?: boolean }) {
   return (

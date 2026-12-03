@@ -1,4 +1,6 @@
-import { SkelRows } from '@/components/Rows';
+import { SkelPage } from '@/components/Skeletons';
+
+/* Shown inside the app frame while a page's code is loading. */
 export default function Loading() {
-  return <div className="view"><i className="sk title-sk" /><SkelRows n={8} /></div>;
+  return <SkelPage rows={8} />;
 }

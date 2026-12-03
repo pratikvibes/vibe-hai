@@ -29,7 +29,7 @@ export default function SearchView() {
 
   useEffect(() => { // results (one quiet retry, sequence-guarded)
     if (!text) { setResults([]); setBusy(false); setErr(''); return; }
-    const my = ++seq.current; setBusy(true); setErr('');
+    const my = ++seq.current; setBusy(true); setErr(''); setResults([]); // old results out, skeleton in
     (async () => {
       let d = await api('/api/search?q=' + encodeURIComponent(text));
       if (d.error && my === seq.current) d = await api('/api/search?q=' + encodeURIComponent(text));
@@ -79,7 +79,7 @@ export default function SearchView() {
     <>
       <h1 className="title">Results for &ldquo;{text}&rdquo;</h1>
       <p className="mute small count" aria-live="polite">{busy ? 'Searching...' : err ? '' : `${results.length} ${results.length === 1 ? 'song' : 'songs'}`}</p>
-      {busy && !results.length && <SkelRows n={8} label="Searching" />}
+      {busy && <SkelRows n={8} label="Searching" />}
       {err && !busy && (
         <div className="empty"><div><h3>{err}</h3><p>{online ? 'The search service did not answer.' : "You're offline."}</p><button className="btn solid sm" onClick={() => setRetry((n) => n + 1)}>Retry</button></div></div>
       )}

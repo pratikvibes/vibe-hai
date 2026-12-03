@@ -2,11 +2,13 @@
 import Icon from '@/components/Icon';
 import { useApp, useTitle } from '@/components/AppProvider';
 import { Empty, OwnerRow, Row, THead, countOf } from '@/components/Rows';
+import { SkelHero, SkelRows } from '@/components/Skeletons';
 import { total } from '@/lib/types';
 
 export default function Liked() {
-  const { likes, playNow, setShuffle } = useApp();
+  const { likes, playNow, setShuffle, likesReady } = useApp();
   useTitle('Liked Songs · Vibe Hai');
+  if (!likesReady) return <><SkelHero /><SkelRows n={8} label="Loading liked songs" /></>;
   return (
     <>
       <div className="hero liked-hero">

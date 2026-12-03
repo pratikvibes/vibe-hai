@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Icon from './Icon';
 import Player from './Player';
+import { SkelDock, SkelDrop, SkelLib } from './Skeletons';
 import { NowPanel, QueuePanel, LyricsPanel } from './Panels';
 import { Dialog, Editor } from './Views';
 import { useApp } from './AppProvider';
@@ -113,6 +114,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const libLists = lists.filter((p: any) => !libQ.trim() || p.name.toLowerCase().includes(libQ.trim().toLowerCase()));
   const showLiked = libF !== 'lists' && (!libQ.trim() || 'liked songs'.includes(libQ.trim().toLowerCase()));
   const dockOn = !mob && !!panel;
+  const libLoading = !A.listsReady || !A.likesReady;
   const qBadge = queue.filter((t: T, i: number) => i > idx && !t.auto).length;
   const openSheetHref = () => router.push('/now-playing');
 
@@ -126,12 +128,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className={'app' + (dockOn ? '' : ' nodock') + (focus ? ' sfocus' : '') + (track && !sheet ? ' has-track' : '')}>
-      <a className="skip" href="#main">Skip to content</a>
+      <a className="skip-link" href="#main">Skip to content</a>
       {!online && <div className="offline" role="status"><Icon n="warn" size={16} />You&apos;re offline. Playing from memory; search and sync are paused.</div>}
 
       {/* top bar: logo, home, live search, account */}
       <header className="gtop">
-        <Link className="glogo" href="/" aria-label="Vibe Hai home"><img src="/logo-wordmark.png" alt="Vibe Hai" className="gl-big" /><img src="/logo-icon.png" alt="" className="gl-small" aria-hidden="true" /></Link>
+        <Link className="glogo" href="/" aria-label="Vibe Hai home"><img src="/logo-wordmark.svg" alt="Vibe Hai" className="gl-big" width={160} height={40} /><img src="/logo-mark.svg" alt="" className="gl-small" aria-hidden="true" width={36} height={36} /></Link>
         <div className="gmid" ref={gmid}>
           <Link className={'homebtn' + (tab === 'Home' ? ' on' : '')} href="/" aria-label="Home" aria-current={tab === 'Home' ? 'page' : undefined}><Icon n="home" size={24} solid={tab === 'Home'} /></Link>
           <form className={'sbox' + (sBusy ? ' busy' : '')} onSubmit={(e) => { e.preventDefault(); submit(); }} role="search">
@@ -153,7 +155,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   {!q.trim() ? <button type="button" className="ib rm" onClick={(e) => { e.stopPropagation(); saveRecents(recents.filter((x) => !sameR(x, it))); }} aria-label="Remove from recent searches"><Icon n="x" size={16} /></button> : <span />}
                 </div>
               ))}
-              {q.trim() && sBusy && <p className="mute small sdrop-note" role="status">Searching...</p>}
+              {q.trim() && sBusy && !sugg.length && <SkelDrop n={4} />}
               {q.trim() && !sBusy && !sugg.length && <p className="mute small sdrop-note">No matches for &ldquo;{q.trim()}&rdquo;. Try the artist name.</p>}
               {!q.trim() && recents.length > 0 && <button type="button" className="sdrop-clear" onClick={() => saveRecents([])}>Clear recent searches</button>}
             </div>
@@ -181,13 +183,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <span className="recents">Recents <Icon n="recents" size={16} /></span>
         </div>
         <div className="lib-l">
-          {showLiked && (
+          {libLoading && <SkelLib n={5} />}
+          {!libLoading && showLiked && (
             <Link className={'lib-i' + (pathname === '/liked' ? ' on' : '')} href="/liked" title="Liked Songs" aria-current={pathname === '/liked' ? 'page' : undefined}>
               <span className="cv liked"><Icon n="heart" solid size={20} /></span>
               <div><b>Liked Songs</b><span>Playlist &middot; {countOf(likes.length)}{likes.length ? ` \u00b7 ${total(likes)}` : ''}</span></div>
             </Link>
           )}
-          {libF !== 'liked' && libLists.map((p: any) => {
+          {!libLoading && libF !== 'liked' && libLists.map((p: any) => {
             const on = pathname === '/playlist/' + p.id;
             return (
               <Link key={p.id} href={'/playlist/' + p.id} prefetch={false} title={p.name} className={'lib-i' + (on ? ' on' : '')} aria-current={on ? 'page' : undefined}>
@@ -206,16 +209,17 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       {dockOn && (
         <aside className="dock" aria-label={panel === 'queue' ? 'Queue' : panel === 'lyrics' ? 'Lyrics' : 'Now playing'}>
-          {panel === 'now' && <NowPanel track={track} ctx={ctxName} liked={track ? liked(track.id) : false} lyr={lyr} cur={cur} dur={dur} no={idx + 1} playing={playing} offset={offset} onSeek={seekTo}
+          {!A.qLoaded && <><div className="dock-h"><h3>{panel === 'queue' ? 'Queue' : panel === 'lyrics' ? 'Lyrics' : 'Now playing'}</h3><button className="ib" onClick={() => setPanel(null)} aria-label="Close panel"><Icon n="x" size={18} /></button></div><SkelDock lyrics={panel !== 'queue'} /></>}
+          {A.qLoaded && panel === 'now' && <NowPanel track={track} ctx={ctxName} liked={track ? liked(track.id) : false} lyr={lyr} cur={cur} dur={dur} no={idx + 1} playing={playing} offset={offset} onSeek={seekTo}
             onToggle={toggle} onPrev={prev} onNext={() => next()}
             onLike={() => track && like(track)} onMore={() => track && setMenu({ t: track, i: idx, ctx: 'search' })} onLyrics={() => setPanel('lyrics')} onClose={() => setPanel(null)} />}
-          {panel === 'lyrics' && <LyricsPanel track={track} lyr={lyr} cur={cur} offset={offset} setOffset={setOffset} onSeek={seekTo} onClose={() => setPanel(null)} />}
-          {panel === 'queue' && <QueuePanel queue={queue} idx={idx} playing={playing} loading={autoBusy} ctxName={ctxName} onGo={go} onMove={move} onRemove={removeQ} onClear={clearQ} onMore={(t: T, i: number) => setMenu({ t, i, ctx: 'queue' })} onClose={() => setPanel(null)} />}
+          {A.qLoaded && panel === 'lyrics' && <LyricsPanel track={track} lyr={lyr} cur={cur} offset={offset} setOffset={setOffset} onSeek={seekTo} onClose={() => setPanel(null)} />}
+          {A.qLoaded && panel === 'queue' && <QueuePanel queue={queue} idx={idx} playing={playing} loading={autoBusy} ctxName={ctxName} onGo={go} onMove={move} onRemove={removeQ} onClear={clearQ} onMore={(t: T, i: number) => setMenu({ t, i, ctx: 'queue' })} onClose={() => setPanel(null)} />}
         </aside>
       )}
 
       <Player
-        track={track} no={idx + 1} playing={playing} cur={cur} dur={dur} shuffle={shuffle} repeat={repeat} liked={track ? liked(track.id) : false} vol={vol} panel={panel}
+        loading={!A.qLoaded} track={track} no={idx + 1} playing={playing} cur={cur} dur={dur} shuffle={shuffle} repeat={repeat} liked={track ? liked(track.id) : false} vol={vol} panel={panel}
         open={sheet} onClose={closeSheet} onToggle={toggle} onPrev={prev} onNext={() => next()}
         onShuffle={() => setShuffle(!shuffle)} onRepeat={() => setRepeat(!repeat)} onLike={() => track && like(track)}
         onSeek={(f: number) => dur && seekTo(f * dur)} onSeekBy={(s: number) => seekTo(Math.max(0, Math.min(dur, cur + s)))}

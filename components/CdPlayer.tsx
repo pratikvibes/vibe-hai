@@ -1,8 +1,8 @@
 'use client';
 
-/* A plain, classic CD: silver disc, the song's cover printed on it, a centre hub.
-   It spins while music plays. Controls live in the player bar, not here.
-   Styles: "classic CD" in app/globals.css. */
+/* A realistic CD: the song's cover printed on a disc with fine grooves, a clear plastic hub ring and a
+   real hole in the middle. Only the printed disc spins (while music plays); the light reflections stay
+   still, like on a real disc. Controls live in the player bar. Styles: "CD" in app/globals.css. */
 
 type P = {
   track?: { id: string; title: string; thumb: string } | null;
@@ -20,9 +20,9 @@ export default function CdPlayer({ track, playing }: P) {
           <div className="cdp-disc" key={track.id}>
             <div className="cdp-spin">
               <div className="cdp-art" style={{ backgroundImage: `url("${track.thumb}")` }} />
-              <i className="cdp-ring" /><i className="cdp-hub" />
+              <i className="cdp-grooves" />
             </div>
-            <i className="cdp-sheen" />
+            <i className="cdp-ring" /><i className="cdp-hub" /><i className="cdp-sheen" />
           </div>
         )}
       </div>
