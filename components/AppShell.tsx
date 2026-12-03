@@ -258,9 +258,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </nav>
 
       {A.big && !mob && track && (
-        <NowFull track={track} playing={playing} cur={cur} dur={dur} lyr={lyr} offset={offset} liked={liked(track.id)} shuffle={shuffle} repeat={repeat}
-          onClose={A.closeBig} onToggle={toggle} onPrev={prev} onNext={() => next()} onShuffle={() => setShuffle(!shuffle)} onRepeat={cycleRepeat}
-          onLike={() => like(track)} onSeek={(f: number) => dur && seekTo(f * dur)} onSeekBy={(sec: number) => seekTo(Math.max(0, Math.min(dur, cur + sec)))} onLyricSeek={seekTo} />
+        <NowFull track={track} playing={playing} cur={cur} lyr={lyr} offset={offset} onClose={A.closeBig} onLyricSeek={seekTo} />
       )}
 
       <div id="yt" />
