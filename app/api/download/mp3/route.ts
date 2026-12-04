@@ -1,4 +1,5 @@
 import { getUserId, json, unauth } from '@/lib/auth';
+import { isRapidApiConfigured, iterRapidApiCandidates } from '@/lib/rapidapi';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -29,6 +30,56 @@ function normalizeWorkerUrl(raw?: string): string | null {
   return `https://${trimmed}`;
 }
 
+async function tryRapidApiStream(
+  id: string,
+  q: string,
+  dur: number,
+  title: string,
+  artist: string,
+  tags: string,
+  signal: AbortSignal,
+): Promise<Response | null> {
+  if (!isRapidApiConfigured()) return null;
+  const baseName = safeName(title, artist, id);
+
+  for await (const step of iterRapidApiCandidates(id, q, dur, signal)) {
+    if (!step.result?.url) continue;
+    try {
+      const cdn = await fetch(step.result.url, {
+        redirect: 'follow',
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          Accept: '*/*',
+        },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
+      });
+      if (!cdn.ok || !cdn.body) continue;
+      const ct = (cdn.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('text/html')) continue;
+
+      const isMp3 = step.result.ext === 'mp3' || ct.includes('audio/mpeg');
+      const headers = new Headers({
+        'Content-Type': isMp3 ? 'audio/mpeg' : cdn.headers.get('content-type') || 'audio/mp4',
+        'Content-Disposition': contentDisposition(`${baseName}.mp3`),
+        'X-Audio-Format': isMp3 ? 'mp3' : 'raw',
+        'X-Download-Mode': isMp3 ? 'worker' : 'fallback',
+        'X-Source': `rapidapi:${step.result.provider}`,
+        'X-Matched-Title': step.result.title || title || id,
+        'Cache-Control': 'no-store',
+      });
+      if (tags === '1' && isMp3) headers.set('X-Needs-Tags', '1');
+      const len = cdn.headers.get('content-length');
+      if (len) headers.set('Content-Length', len);
+
+      return new Response(cdn.body, { status: 200, headers });
+    } catch (err: any) {
+      if (err?.name === 'AbortError' && signal.aborted) throw err;
+    }
+  }
+  return null;
+}
+
 export async function GET(req: Request) {
   const uid = await getUserId();
   if (!uid) return unauth();
@@ -48,20 +99,49 @@ export async function GET(req: Request) {
   }
 
   const base = normalizeWorkerUrl(process.env.MP3_WORKER_URL);
-  if (!base) {
-    return json(
-      {
-        ok: false,
-        code: 'worker_unconfigured',
-        message: 'MP3 worker is not configured on this server.',
-        error: 'MP3_WORKER_URL is not configured.',
-      },
-      503,
-    );
-  }
-
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 58000);
+  const combinedSignal = AbortSignal.any([req.signal, ctl.signal]);
+
+  if (!base) {
+    try {
+      if (isRapidApiConfigured()) {
+        const rapidResp = await tryRapidApiStream(id, q, dur, title, artist, tags, combinedSignal);
+        clearTimeout(timer);
+        if (rapidResp) return rapidResp;
+        return json(
+          {
+            ok: false,
+            code: 'youtube_failed',
+            message: 'All RapidAPI providers failed for this track.',
+            error: 'All RapidAPI providers failed',
+          },
+          502,
+        );
+      }
+      clearTimeout(timer);
+      return json(
+        {
+          ok: false,
+          code: 'worker_unconfigured',
+          message: 'MP3 worker is not configured on this server.',
+          error: 'MP3_WORKER_URL and RAPIDAPI_KEY are not configured.',
+        },
+        503,
+      );
+    } catch (err: any) {
+      clearTimeout(timer);
+      return json(
+        {
+          ok: false,
+          code: err?.name === 'AbortError' ? 'timeout' : 'youtube_failed',
+          message: 'RapidAPI download failed.',
+          error: err?.message || 'RapidAPI error',
+        },
+        502,
+      );
+    }
+  }
 
   try {
     const u = new URL('/mp3', base.endsWith('/') ? base : `${base}/`);
@@ -79,10 +159,17 @@ export async function GET(req: Request) {
 
     const r = await fetch(u.toString(), {
       headers,
-      signal: AbortSignal.any([req.signal, ctl.signal]),
+      signal: combinedSignal,
     });
 
     if (!r.ok || !r.body) {
+      if (r.status >= 500 && isRapidApiConfigured()) {
+        const rapidResp = await tryRapidApiStream(id, q, dur, title, artist, tags, combinedSignal).catch(() => null);
+        if (rapidResp) {
+          clearTimeout(timer);
+          return rapidResp;
+        }
+      }
       const text = await r.text().catch(() => '');
       clearTimeout(timer);
       try {
@@ -119,6 +206,13 @@ export async function GET(req: Request) {
 
     return new Response(r.body, { status: 200, headers: outHeaders });
   } catch (err: any) {
+    if (err?.name !== 'AbortError' && isRapidApiConfigured()) {
+      const rapidResp = await tryRapidApiStream(id, q, dur, title, artist, tags, combinedSignal).catch(() => null);
+      if (rapidResp) {
+        clearTimeout(timer);
+        return rapidResp;
+      }
+    }
     clearTimeout(timer);
     const timedOut = err?.name === 'AbortError';
     return json(

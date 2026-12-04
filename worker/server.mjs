@@ -24,6 +24,30 @@ const FALLBACK_ALLOWED = process.env.FALLBACK_ALLOWED !== '0';
 const JOB_QUEUE_WAIT_MS = 25000;
 const STREAM_TTL_MS = 20 * 60 * 1000;
 
+// RapidAPI YouTube-to-MP3 Priority Chain (1st priority when keys are set: 1 primary + 2 fallbacks)
+const RAPID_ORDER = ['youtube-mp36', 'youtube-mp3-2025', 'youtube-mp3-audio-video-downloader'];
+const RAPID_KEY_ENV = {
+  'youtube-mp36': 'RAPIDAPI_KEY_1',
+  'youtube-mp3-2025': 'RAPIDAPI_KEY_2',
+  'youtube-mp3-audio-video-downloader': 'RAPIDAPI_KEY_3',
+};
+const RAPID_HOST = {
+  'youtube-mp36': 'youtube-mp36.p.rapidapi.com',
+  'youtube-mp3-2025': 'youtube-mp3-2025.p.rapidapi.com',
+  'youtube-mp3-audio-video-downloader': 'youtube-mp3-audio-video-downloader.p.rapidapi.com',
+};
+function getRapidKey(id) {
+  return (process.env[RAPID_KEY_ENV[id]] || process.env.RAPIDAPI_KEY || '').trim();
+}
+function getActiveRapidProviders() {
+  const raw = (process.env.RAPIDAPI_PROVIDERS || '').trim();
+  const list = raw
+    ? raw.split(',').map((s) => s.trim()).filter((s) => s in RAPID_HOST)
+    : RAPID_ORDER;
+  const order = list.length > 0 ? list : RAPID_ORDER;
+  return order.filter((p) => Boolean(getRapidKey(p)));
+}
+
 // Telemetry state for /health & diagnostics
 let ytdlpVersion = 'unknown';
 let lastYtdlpUpdate = 0;
@@ -749,6 +773,242 @@ function runUrlToMp3File(audioUrl, outPath, coverPath, q, title, artist, skipTag
   });
 }
 
+function parseRapidDurationSec(raw) {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return Math.round(raw);
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (/^\d+(\.\d+)?$/.test(trimmed)) {
+      const n = Math.round(Number(trimmed));
+      return n > 0 ? n : undefined;
+    }
+    const parts = trimmed.split(':').map((p) => Number(p));
+    if (parts.length >= 2 && parts.length <= 3 && parts.every((n) => Number.isFinite(n))) {
+      const sec = parts.reduce((acc, n) => acc * 60 + n, 0);
+      return sec > 0 ? Math.round(sec) : undefined;
+    }
+  }
+  return undefined;
+}
+
+function extractRapidLink(data) {
+  if (!data) return '';
+  if (typeof data === 'string') {
+    const s = data.trim();
+    return /^https?:\/\//i.test(s) ? s : '';
+  }
+  const cand =
+    data.link || data.linkDownload || data.mp3_url || data.mp3Url || data.mp3 || data.m4a || data.dl ||
+    data.download_url || data.downloadUrl || data.download || data.file || data.url ||
+    data.data?.link || data.data?.linkDownload || data.data?.mp3_url || data.data?.download_url || data.data?.downloadUrl || data.data?.url ||
+    data.result?.link || data.result?.url || '';
+  return typeof cand === 'string' && /^https?:\/\//i.test(cand.trim()) ? cand.trim() : '';
+}
+
+function extractRapidAudioFromCollections(d) {
+  if (!d || typeof d !== 'object') return null;
+  const listSources = [
+    ...(Array.isArray(d?.audios?.items) ? d.audios.items : []),
+    ...(Array.isArray(d?.data?.audios?.items) ? d.data.audios.items : []),
+    ...(Array.isArray(d?.audios) ? d.audios : []),
+    ...(Array.isArray(d?.audio) ? d.audio : []),
+    ...(Array.isArray(d?.adaptiveFormats) ? d.adaptiveFormats : []),
+    ...(Array.isArray(d?.formats) ? d.formats : []),
+    ...(Array.isArray(d?.streams) ? d.streams : []),
+    ...(Array.isArray(d?.links) ? d.links : []),
+  ];
+  const valid = listSources
+    .filter((f) => {
+      const u = f?.url || f?.link || f?.downloadUrl;
+      if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) return false;
+      const mime = String(f?.mimeType || f?.type || f?.ext || f?.format || '').toLowerCase();
+      if (mime.includes('video/') && !mime.includes('audio')) return false;
+      return mime.includes('audio') || mime.includes('mp3') || mime.includes('m4a') || mime.includes('opus') || mime.includes('aac') || !!f?.audioQuality || !!f?.audioSampleRate || Array.isArray(d?.audios?.items) || Array.isArray(d?.audios);
+    })
+    .sort((a, b) => {
+      const aStr = String(a?.ext || a?.mimeType || a?.format || '').toLowerCase();
+      const bStr = String(b?.ext || b?.mimeType || b?.format || '').toLowerCase();
+      const aMp3 = aStr.includes('mp3') ? 2 : (aStr.includes('m4a') || aStr.includes('mp4')) ? 1 : 0;
+      const bMp3 = bStr.includes('mp3') ? 2 : (bStr.includes('m4a') || bStr.includes('mp4')) ? 1 : 0;
+      if (aMp3 !== bMp3) return bMp3 - aMp3;
+      const aBps = Number(a?.bitrate) || parseInt(String(a?.quality || '0'), 10) || 0;
+      const bBps = Number(b?.bitrate) || parseInt(String(b?.quality || '0'), 10) || 0;
+      return bBps - aBps;
+    });
+  const pick = valid[0];
+  if (!pick) return null;
+  const u = (pick.url || pick.link || pick.downloadUrl).trim();
+  const mime = String(pick.ext || pick.mimeType || pick.format || '').toLowerCase();
+  const ext = mime.includes('mp3') ? 'mp3' : (mime.includes('m4a') || mime.includes('mp4')) ? 'm4a' : mime.includes('webm') ? 'webm' : 'audio';
+  return { url: u, ext };
+}
+
+function rapidSleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+    const t = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(t);
+      reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function fetchRapidJsonOrText(url, host, key, timeoutMs, signal) {
+  try {
+    const sig = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
+    const r = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'X-RapidAPI-Key': key,
+        'X-RapidAPI-Host': host,
+        Accept: 'application/json, text/plain, */*',
+      },
+      signal: sig,
+    });
+    const text = await r.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch {}
+    if (!r.ok) {
+      const msg = (data?.message || data?.error || text || '').toString().slice(0, 120);
+      const reason =
+        r.status === 401 || r.status === 403 ? 'not_subscribed_or_auth' :
+        r.status === 429 ? 'rate_limited' :
+        `http_${r.status}${msg ? `:${msg}` : ''}`;
+      return { ok: false, status: r.status, data, text, reason };
+    }
+    return { ok: true, status: r.status, data, text };
+  } catch (err) {
+    if (err?.name === 'AbortError' && signal?.aborted) throw err;
+    return { ok: false, status: 0, reason: err?.name === 'TimeoutError' ? 'timeout' : err?.message || 'network_error' };
+  }
+}
+
+async function queryRapidProvider(provider, id, q, key, signal) {
+  const host = RAPID_HOST[provider];
+
+  // 1. niketagup / youtube-mp36 -> "Get MP3"
+  if (provider === 'youtube-mp36') {
+    const url = `https://${host}/dl?id=${encodeURIComponent(id)}`;
+    const waits = [1200, 1500, 2000, 2200, 2500];
+    for (let i = 0; i <= waits.length; i++) {
+      const res = await fetchRapidJsonOrText(url, host, key, 10000, signal);
+      if (!res.ok) return { reason: res.reason };
+      const d = res.data;
+      const status = String(d?.status || '').toLowerCase();
+      const link = extractRapidLink(d);
+      if ((status === 'ok' || status === 'success' || !status) && link) {
+        return { result: { provider, host, url: link, ext: 'mp3', title: d?.title, durationSec: parseRapidDurationSec(d?.duration || d?.lengthSeconds) } };
+      }
+      if (status === 'processing' && i < waits.length) {
+        await rapidSleep(waits[i], signal);
+        continue;
+      }
+      return { reason: d?.msg || d?.message || status || 'no_link' };
+    }
+    return { reason: 'processing_timeout' };
+  }
+
+  // 2. nguyenmanhict-MuTUtGWD7K / youtube-mp3-2025 -> "Download/Stream M4A (G)"
+  if (provider === 'youtube-mp3-2025') {
+    const ytUrl = `https://www.youtube.com/watch?v=${id}`;
+    const candidates = [
+      `https://${host}/download-m4a?id=${encodeURIComponent(id)}`,
+      `https://${host}/download/m4a?id=${encodeURIComponent(id)}`,
+      `https://${host}/download-m4a?url=${encodeURIComponent(ytUrl)}`,
+      `https://${host}/convert?id=${encodeURIComponent(id)}&quality=${encodeURIComponent(`${q}kbps`)}`,
+      `https://${host}/download?id=${encodeURIComponent(id)}`,
+    ];
+    let lastReason = 'no_link';
+    for (const url of candidates) {
+      const res = await fetchRapidJsonOrText(url, host, key, 12000, signal);
+      if (!res.ok) {
+        lastReason = res.reason || 'failed';
+        if (res.status === 404) continue;
+        return { reason: lastReason };
+      }
+      const link = extractRapidLink(res.data) || extractRapidLink(res.text);
+      const col = !link ? extractRapidAudioFromCollections(res.data) : null;
+      const finalUrl = link || col?.url;
+      if (finalUrl) {
+        const fmt = String(res.data?.format || col?.ext || '').toLowerCase();
+        const ext = fmt.includes('mp3') ? 'mp3' : (fmt.includes('m4a') || url.includes('m4a')) ? 'm4a' : 'audio';
+        return { result: { provider, host, url: finalUrl, ext, title: res.data?.title, durationSec: parseRapidDurationSec(res.data?.duration || res.data?.lengthSeconds) } };
+      }
+      lastReason = res.data?.message || res.data?.error || 'no_link';
+    }
+    return { reason: lastReason };
+  }
+
+  // 3. nikzeferis / youtube-mp3-audio-video-downloader -> "Get Video Information"
+  if (provider === 'youtube-mp3-audio-video-downloader') {
+    const ytUrl = `https://www.youtube.com/watch?v=${id}`;
+    const candidates = [
+      `https://${host}/get_video_info/${encodeURIComponent(id)}`,
+      `https://${host}/get_video_info?id=${encodeURIComponent(id)}`,
+      `https://${host}/get-mp3?id=${encodeURIComponent(id)}`,
+      `https://${host}/${encodeURIComponent(id)}`,
+      `https://${host}/download-mp3?url=${encodeURIComponent(ytUrl)}`,
+    ];
+    let lastReason = 'no_audio_stream';
+    for (const url of candidates) {
+      const res = await fetchRapidJsonOrText(url, host, key, 12000, signal);
+      if (!res.ok) {
+        lastReason = res.reason || 'failed';
+        if (res.status === 404) continue;
+        return { reason: lastReason };
+      }
+      const d = res.data?.data || res.data;
+      const direct = extractRapidLink(d) || extractRapidLink(res.text);
+      const col = extractRapidAudioFromCollections(d) || extractRapidAudioFromCollections(res.data);
+      const finalUrl = col?.url || direct;
+      if (finalUrl) {
+        return {
+          result: {
+            provider,
+            host,
+            url: finalUrl,
+            ext: col?.ext || (finalUrl.includes('.mp3') ? 'mp3' : 'audio'),
+            title: d?.title,
+            durationSec: parseRapidDurationSec(d?.duration || d?.lengthSeconds || d?.length_seconds),
+          },
+        };
+      }
+      lastReason = d?.message || d?.error || 'no_audio_stream';
+    }
+    return { reason: lastReason };
+  }
+
+  return { reason: 'unknown_provider' };
+}
+
+async function downloadUrlToTempFile(url, destPath, timeoutMs, signal) {
+  try {
+    const sig = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
+    const r = await fetch(url, {
+      redirect: 'follow',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Accept: '*/*',
+      },
+      signal: sig,
+    });
+    if (!r.ok) return { ok: false, error: `CDN HTTP ${r.status}` };
+    const ct = (r.headers.get('content-type') || '').toLowerCase();
+    if (ct.includes('text/html')) return { ok: false, error: 'CDN returned HTML instead of audio' };
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length < 4096) return { ok: false, error: `Audio payload too small (${buf.length}B)` };
+    writeFileSync(destPath, buf);
+    return { ok: true, size: buf.length };
+  } catch (err) {
+    if (err?.name === 'AbortError' && signal?.aborted) return { ok: false, aborted: true, error: 'Client closed' };
+    return { ok: false, error: err?.name === 'TimeoutError' ? 'CDN fetch timed out' : err?.message || 'CDN fetch failed' };
+  }
+}
+
 function getYoutubeStrategies() {
   const s1Args = ['--extractor-args', 'youtube:player_client=tv,web_safari', '--js-runtimes', 'node'];
   if (potReady) s1Args.push('--extractor-args', `youtubepot-bgutilhttp:base_url=${POT_URL}`);
@@ -866,9 +1126,11 @@ app.get('/', (_req, res) => { res.status(200).type('html').send(LANDING_HTML); }
 app.head('/', (_req, res) => { res.status(200).end(); });
 
 app.get('/health', (_req, res) => {
+  const rapidProviders = getActiveRapidProviders();
   res.status(200).json({
     ok: true,
     service: 'vibe-hai-mp3-worker',
+    rapidapi: { configured: rapidProviders.length > 0, providers: rapidProviders },
     ytdlp: ytdlpVersion,
     pot: potReady,
     cookies: !!cookiesPath,
@@ -936,9 +1198,25 @@ app.get('/diag', async (req, res) => {
     });
   }
 
+  const rapidResults = [];
+  for (const rp of getActiveRapidProviders()) {
+    const t0 = Date.now();
+    const out = await queryRapidProvider(rp, id, '192', getRapidKey(rp));
+    rapidResults.push({
+      provider: rp,
+      host: RAPID_HOST[rp],
+      ok: !!out.result?.url,
+      reason: out.reason || null,
+      title: out.result?.title || null,
+      duration: out.result?.durationSec || null,
+      ms: Date.now() - t0,
+    });
+  }
+
   res.status(200).json({
-    ok: results.some((r) => r.ok),
+    ok: rapidResults.some((r) => r.ok) || results.some((r) => r.ok),
     id,
+    rapidapi: rapidResults,
     ytdlp: ytdlpVersion,
     pot: potReady,
     cookies: !!cookiesPath,
@@ -1005,12 +1283,93 @@ app.get('/mp3', async (req, res) => {
     hasCover = await coverPromise;
 
     const ytUrl = `https://www.youtube.com/watch?v=${id}`;
-    const strategies = getYoutubeStrategies();
     const tried = [];
     let lastCode = 'unknown';
     let lastDetail = 'Extraction failed';
-    let lastStrategy = 'S1';
+    let lastStrategy = 'R1';
 
+    // Priority 1: RapidAPI YouTube-to-MP3 chain (1 primary + 4 fallbacks)
+    const rapidProviders = getActiveRapidProviders();
+    for (const rp of rapidProviders) {
+      if (clientCtl.signal.aborted) {
+        cleanupTemp();
+        return;
+      }
+      const label = `rapidapi:${rp}`;
+      tried.push(label);
+      lastStrategy = label;
+      const qr = await queryRapidProvider(rp, id, q, getRapidKey(rp), clientCtl.signal).catch((e) => {
+        if (e?.name === 'AbortError') return { aborted: true };
+        return { reason: e?.message || 'rapidapi_error' };
+      });
+      if (qr.aborted || clientCtl.signal.aborted) {
+        cleanupTemp();
+        return;
+      }
+      if (!qr.result?.url) {
+        lastDetail = `${rp}: ${qr.reason || 'no_link'}`;
+        console.warn(`[worker] RapidAPI ${rp} failed id=${id}: ${lastDetail}`);
+        continue;
+      }
+      if (dur > 0 && qr.result.durationSec && Math.abs(qr.result.durationSec - dur) > 15) {
+        lastDetail = `${rp}: duration_mismatch(${qr.result.durationSec}s vs ${dur}s)`;
+        console.warn(`[worker] RapidAPI ${rp} rejected id=${id}: ${lastDetail}`);
+        continue;
+      }
+
+      const rapidRawPath = join(tmpdir(), `vh-rapid-${id}-${jobId}.${qr.result.ext || 'audio'}`);
+      const dl = await downloadUrlToTempFile(qr.result.url, rapidRawPath, 22000, clientCtl.signal);
+      if (dl.aborted || clientCtl.signal.aborted) {
+        try { if (existsSync(rapidRawPath)) unlinkSync(rapidRawPath); } catch {}
+        cleanupTemp();
+        return;
+      }
+      if (!dl.ok) {
+        try { if (existsSync(rapidRawPath)) unlinkSync(rapidRawPath); } catch {}
+        lastDetail = `${rp}: ${dl.error}`;
+        console.warn(`[worker] RapidAPI ${rp} CDN fetch failed id=${id}: ${dl.error}`);
+        continue;
+      }
+
+      const conv = await runUrlToMp3File(
+        rapidRawPath,
+        outPath,
+        hasCover ? coverPath : '',
+        q,
+        title,
+        artist,
+        skipTags,
+        22000,
+        clientCtl.signal,
+      );
+      try { if (existsSync(rapidRawPath)) unlinkSync(rapidRawPath); } catch {}
+
+      if (conv.aborted) {
+        cleanupTemp();
+        return;
+      }
+      if (conv.ok) {
+        lastOk = { id, strategy: label, source: label, bytes: conv.size, at: new Date().toISOString() };
+        console.log(`[worker] Streamed ${label} id=${id} bytes=${conv.size}`);
+        const baseName = safeName(title, artist, id);
+        sendFileAndCleanup(req, res, outPath, conv.size, [outPath, hasCover ? coverPath : ''], {
+          'Content-Type': 'audio/mpeg',
+          'Content-Disposition': contentDisposition(`${baseName}.mp3`),
+          'X-Audio-Format': 'mp3',
+          'X-Download-Mode': 'worker',
+          'X-Source': label,
+          'X-Matched-Title': qr.result.title || title || id,
+          'Cache-Control': 'no-store',
+        });
+        return;
+      }
+      lastDetail = `${rp}: ${conv.error || 'ffmpeg_failed'}`;
+      console.warn(`[worker] RapidAPI ${rp} encode failed id=${id}: ${conv.error}`);
+      try { if (existsSync(outPath)) unlinkSync(outPath); } catch {}
+    }
+
+    // Priority 2: Direct yt-dlp YouTube strategies (S1 -> S2 -> S3)
+    const strategies = getYoutubeStrategies();
     for (const st of strategies) {
       if (clientCtl.signal.aborted) {
         cleanupTemp();
@@ -1243,6 +1602,24 @@ async function ensureStreamFile(id) {
       lastCode = r.timedOut ? 'timeout' : classifyError(r.stderr);
       lastErr = r.stderr.trim().slice(-300) || lastErr;
     }
+
+    // Fallback for /stream: try RapidAPI providers if yt-dlp strategies all failed
+    for (const rp of getActiveRapidProviders()) {
+      const qr = await queryRapidProvider(rp, id, '192', getRapidKey(rp)).catch(() => ({}));
+      if (!qr?.result?.url) continue;
+      const ext = qr.result.ext === 'm4a' || qr.result.ext === 'webm' ? qr.result.ext : 'mp3';
+      const streamOut = join(tmpdir(), `vh-stream-${id}.${ext}`);
+      const dl = await downloadUrlToTempFile(qr.result.url, streamOut, 22000);
+      if (dl.ok) {
+        const found = findCachedStream(id);
+        if (found) {
+          lastOk = { id, strategy: `rapidapi:${rp}`, source: `rapidapi:${rp}-stream`, bytes: found.size, at: new Date().toISOString() };
+          return found;
+        }
+      }
+      try { if (existsSync(streamOut)) unlinkSync(streamOut); } catch {}
+    }
+
     const err = new Error(lastErr);
     err.code = lastCode;
     throw err;

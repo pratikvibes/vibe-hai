@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { getUserId, json, unauth } from '@/lib/auth';
+import { isRapidApiConfigured } from '@/lib/rapidapi';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,6 +36,24 @@ export async function POST(req: Request) {
   const base = normalizeWorkerUrl(process.env.MP3_WORKER_URL);
   const secret = process.env.MP3_WORKER_SECRET?.trim() || '';
   if (!base) {
+    if (isRapidApiConfigured()) {
+      const origin = new URL(req.url).origin;
+      const u = new URL('/api/download/mp3', origin);
+      u.searchParams.set('id', id);
+      u.searchParams.set('q', q);
+      u.searchParams.set('tags', tags ? '1' : '0');
+      u.searchParams.set('fallback', fallback ? '1' : '0');
+      if (title) u.searchParams.set('title', title);
+      if (artist) u.searchParams.set('artist', artist);
+      if (dur > 0) u.searchParams.set('dur', String(dur));
+      const isApp = req.headers.get('x-client') === 'app';
+      return json({
+        ok: true,
+        url: isApp ? u.toString() : `${u.pathname}${u.search}`,
+        expiresIn: EXPIRES_IN,
+      });
+    }
+
     return json(
       {
         ok: false,

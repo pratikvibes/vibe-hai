@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import * as FileSystem from 'expo-file-system';
+import { getApiBase, getToken } from '@/api/client';
 import { endpoints } from '@/api/endpoints';
 import type { T } from '@/api/types';
 import { sanitizeFilename, saveToPublicDownloads } from '@/native/saver';
@@ -122,10 +123,18 @@ export const useDownloadsStore = create<DownloadsState>((set, get) => {
     const filename = `${baseName}.mp3`;
     const localUri = `${FileSystem.cacheDirectory}dl_${track.id}_${Date.now()}.mp3`;
 
+    const apiBase = await getApiBase();
+    const targetUrl = ticket.url.startsWith('/') ? `${apiBase}${ticket.url}` : ticket.url;
+    const dlHeaders: Record<string, string> = {};
+    if (targetUrl.startsWith(apiBase)) {
+      const tok = await getToken();
+      if (tok) dlHeaders.Authorization = `Bearer ${tok}`;
+    }
+
     const downloadResumable = FileSystem.createDownloadResumable(
-      ticket.url,
+      targetUrl,
       localUri,
-      {},
+      { headers: dlHeaders },
       (prog) => {
         if (prog.totalBytesExpectedToWrite > 0) {
           const pct = Math.min(96, Math.max(5, Math.round((prog.totalBytesWritten / prog.totalBytesExpectedToWrite) * 95)));

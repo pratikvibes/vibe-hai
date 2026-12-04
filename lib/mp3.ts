@@ -2,7 +2,6 @@ import { Mp3Encoder } from '@breezystack/lamejs';
 import { ID3Writer } from 'browser-id3-writer';
 import JSZip from 'jszip';
 import type { T } from './types';
-import { BackgroundPlayer, isNative } from './native';
 
 export type Bitrate = 128 | 192 | 320;
 
@@ -359,15 +358,28 @@ export async function fetchTrackMp3Blob(
     pos += c.byteLength;
   }
 
-  // Worker already delivers single-pass MP3 with ID3v2.3 + square cover when tags=1
+  // Worker already delivers single-pass MP3 with ID3v2.3 + square cover when tags=1;
+  // Vercel RapidAPI MP3 proxy sets X-Needs-Tags: 1 so tags + cover are attached locally without re-encoding.
   if (dlMode === 'worker' || audioFormat === 'mp3') {
     const isId3 = rawArray[0] === 0x49 && rawArray[1] === 0x44 && rawArray[2] === 0x33;
     const isSync = rawArray[0] === 0xff && (rawArray[1] & 0xe0) === 0xe0;
     if (!isId3 && !isSync) {
       throw new DownloadError('Server returned invalid MP3 data. Please retry.', { code: 'unknown' });
     }
+    const needsTags = res.headers.get('X-Needs-Tags') === '1' && embedTags;
+    let blob: Blob;
+    if (needsTags) {
+      onProgress(98, 'encoding');
+      const coverBytes = await fetchCoverBytes(track.id, signal);
+      blob = attachId3Tags(
+        rawArray.buffer.slice(rawArray.byteOffset, rawArray.byteOffset + rawArray.byteLength) as ArrayBuffer,
+        track,
+        coverBytes,
+      );
+    } else {
+      blob = new Blob([rawArray], { type: 'audio/mpeg' });
+    }
     onProgress(99, 'fetching');
-    const blob = new Blob([rawArray], { type: 'audio/mpeg' });
     return {
       blob,
       filename: `${safeFileName(track)}.mp3`,
@@ -422,54 +434,11 @@ export async function buildZipBlob(
   });
 }
 
-function blobSliceToBase64(slice: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const res = typeof reader.result === 'string' ? reader.result : '';
-      const comma = res.indexOf(',');
-      resolve(comma >= 0 ? res.slice(comma + 1) : res);
-    };
-    reader.onerror = () => reject(reader.error || new Error('Failed to read audio chunk'));
-    reader.readAsDataURL(slice);
-  });
-}
-
 export async function triggerBrowserSave(
   blob: Blob,
   filename: string,
   onProgress?: (pct: number) => void,
 ): Promise<string | null> {
-  if (isNative()) {
-    const mimeType = filename.toLowerCase().endsWith('.zip') ? 'application/zip' : 'audio/mpeg';
-    let saveId = '';
-    try {
-      onProgress?.(5);
-      const started = await BackgroundPlayer.saveBegin({ filename, mimeType });
-      saveId = started.id;
-      const CHUNK = 256 * 1024;
-      const total = Math.max(blob.size, 1);
-      for (let offset = 0; offset < blob.size; offset += CHUNK) {
-        const end = Math.min(offset + CHUNK, blob.size);
-        const b64 = await blobSliceToBase64(blob.slice(offset, end));
-        await BackgroundPlayer.saveChunk({ id: saveId, data: b64 });
-        onProgress?.(Math.min(98, Math.max(10, Math.round((end / total) * 95))));
-      }
-      const fin = await BackgroundPlayer.saveEnd({ id: saveId });
-      onProgress?.(100);
-      return fin.path || `Downloads/Vibe Hai/${filename}`;
-    } catch (err: any) {
-      if (saveId) {
-        await BackgroundPlayer.saveAbort({ id: saveId }).catch(() => {});
-      }
-      const msg = String(err?.message || err || '');
-      if (err?.code === 'UNIMPLEMENTED' || /not implemented/i.test(msg)) {
-        throw new Error('Rebuild your Android APK (run apply-android.mjs) to save MP3s directly to Downloads.');
-      }
-      throw new Error(msg || 'Could not save file on Android');
-    }
-  }
-
   onProgress?.(100);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

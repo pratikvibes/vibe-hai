@@ -10,8 +10,6 @@
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
-    "@capacitor/android": "^9.0.0",
-    "@capacitor/core": "^9.0.0",
     "@neondatabase/serverless": "^0.10.4",
     "bcryptjs": "^2.4.3",
     "browser-id3-writer": "^6.4.0",
@@ -23,7 +21,6 @@
     "youtube-sr": "^4.3.11"
   },
   "devDependencies": {
-    "@capacitor/cli": "^9.0.0",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20",
     "@types/react": "^18",
