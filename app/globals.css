@@ -125,9 +125,7 @@ button.av:hover,a.av:hover{transform:scale(1.06)}
 .auth2-cd::before{content:"";position:absolute;inset:-18%;border-radius:50%;background:radial-gradient(closest-side,rgba(244,86,106,.22),rgba(47,194,168,.08) 55%,transparent 72%);pointer-events:none}
 .bcd{position:relative;display:block;width:100%;height:100%;filter:drop-shadow(0 22px 36px rgba(0,0,0,.6))}
 .bcd-spin{transform-box:fill-box;transform-origin:center;animation:cdspin 9s linear infinite}
-.bcd-arm{transform-box:view-box;transform-origin:432px 86px;animation:bcdarm 1.4s var(--ease) .15s both}
-@keyframes bcdarm{from{transform:rotate(-20deg)}to{transform:none}}
-@media (prefers-reduced-motion:reduce){.bcd-spin,.bcd-arm{animation:none}}
+@media (prefers-reduced-motion:reduce){.bcd-spin{animation:none}}
 .auth2-eq{display:flex;align-items:flex-end;gap:4px;height:44px}
 .auth2-eq i{width:6px;border-radius:2px;background:var(--grad);opacity:.8;height:30%;animation:eqb 1s ease-in-out infinite}
 .auth2-eq i:nth-child(3n){animation-delay:.2s}.auth2-eq i:nth-child(3n+1){animation-delay:.45s}.auth2-eq i:nth-child(5n){animation-delay:.1s}
@@ -563,8 +561,9 @@ kbd{display:inline-block;min-width:28px;padding:3px 8px;border:1.5px solid var(-
 /* ---------- Record: vinyl disc, cover label, spindle, tonearm that lowers while playing ---------- */
 .cdp{container-type:inline-size;position:relative;flex:none;width:100%;aspect-ratio:1/1}
 .dock .cdp{max-width:300px;margin:8px auto 0}
-.cdp-body{position:absolute;inset:0;display:grid;place-items:end start}
-.cdp-disc{position:relative;width:90%;aspect-ratio:1;border-radius:50%;
+.cdp::before{content:"";position:absolute;inset:4%;border-radius:50%;pointer-events:none;background:radial-gradient(closest-side,rgba(244,86,106,.16),rgba(47,194,168,.06) 62%,transparent 78%)}
+.cdp-body{position:absolute;inset:0;display:grid;place-items:center}
+.cdp-disc{position:relative;width:75%;aspect-ratio:1;border-radius:50%;
   box-shadow:0 5cqw 9cqw rgba(0,0,0,.6),0 1cqw 2.4cqw rgba(0,0,0,.5),0 0 0 .3cqw rgba(255,255,255,.1);
   animation:discIn .6s var(--ease) both}
 .cdp-spin{position:absolute;inset:0;border-radius:50%;overflow:hidden;background:#07070a;
@@ -573,16 +572,16 @@ kbd{display:inline-block;min-width:28px;padding:3px 8px;border:1.5px solid var(-
 .cdp-grooves{position:absolute;inset:0;border-radius:50%;pointer-events:none;
   background:radial-gradient(circle closest-side,transparent 0 47%,rgba(255,255,255,.1) 47.4%,transparent 49%,transparent 71%,rgba(255,255,255,.07) 71.4%,transparent 73%),
              repeating-radial-gradient(circle closest-side,rgba(255,255,255,.05) 0 .4%,rgba(0,0,0,.4) .4% 1%)}
-.cdp-art{position:absolute;inset:28%;border-radius:50%;background:var(--bg-3) center/cover no-repeat;box-shadow:0 0 0 1.4cqw #040406,0 0 0 1.8cqw rgba(255,255,255,.12)}
-.cdp-hub{position:absolute;left:50%;top:50%;width:4.4%;height:4.4%;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;
+.cdp-art{position:absolute;inset:30%;border-radius:50%;background:var(--bg-3) center/cover no-repeat;box-shadow:0 0 0 1.4cqw #040406,0 0 0 1.8cqw rgba(255,255,255,.12)}
+.cdp-hub{position:absolute;left:50%;top:50%;width:6%;height:6%;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;
   background:radial-gradient(circle,#0a0a0c 0 34%,#f2f2f7 38% 100%);box-shadow:0 0 0 .5cqw rgba(0,0,0,.45)}
 .cdp-sheen{position:absolute;inset:0;border-radius:50%;pointer-events:none;
   background:conic-gradient(from 8deg,transparent 0 6%,rgba(255,255,255,.22) 11%,transparent 19%,transparent 48%,rgba(255,255,255,.15) 60%,transparent 69%);
   box-shadow:inset 0 0 0 .3cqw rgba(255,255,255,.12),inset 0 0 5cqw rgba(0,0,0,.5)}
 .cdp-arm{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;filter:drop-shadow(0 1.2cqw 1.4cqw rgba(0,0,0,.45))}
-.cdp-arm .arm{transform-box:view-box;transform-origin:92% 8%;transform:rotate(-27deg);transition:transform .9s var(--ease)}
+.cdp-arm .arm{transform-box:view-box;transform-origin:432px 86px;transform:rotate(-27deg);transition:transform .9s var(--ease)}
 .cdp.on .cdp-arm .arm{transform:none}
-.cdp.blank .cdp-body::after{content:"";width:90%;aspect-ratio:1;border-radius:50%;border:.6cqw dashed rgba(255,255,255,.25)}
+.cdp.blank .cdp-body::after{content:"";width:75%;aspect-ratio:1;border-radius:50%;border:.6cqw dashed rgba(255,255,255,.25)}
 .cdp.brand .cdp-spin{animation-duration:9s}
 .cdp .brand-art{background:conic-gradient(from 20deg,#FF5A45,#E8456B,#2FC2A8,#FF5A45)}
 .cdp.stop .cdp-spin{animation:none}
@@ -844,7 +843,7 @@ kbd{display:inline-block;min-width:28px;padding:3px 8px;border:1.5px solid var(-
 .btn,.chip,.pill,.cb,.ib{-webkit-user-select:none;user-select:none}
 @media (pointer:coarse){.btn{min-height:44px}.btn.sm{min-height:40px}.chip{min-height:38px}.pill{min-height:42px}}
 @media (max-width:899.98px){
-  .sbox input,.lib-find input{font-size:16px}          /* 16px stops iOS from zooming the page when you tap a field */
+  .sbox input,.lib-find input{font-size:calc(16px / .9)}   /* 16px after the 0.9 page zoom: stops iOS from zooming the page when you tap a field */
   .homebtn-sk{display:none}
   .sk.sbox-sk{height:44px}
   .gtop .glogo{min-width:36px}
@@ -857,13 +856,12 @@ kbd{display:inline-block;min-width:28px;padding:3px 8px;border:1.5px solid var(-
   .auth2-col h1{font-size:26px}
 }
 
-/* ---------- desktop: whole UI 10% smaller (phones and tablets unchanged) ---------- */
-@media (min-width:900px){
-  html{zoom:.9}
-  /* viewport-sized boxes would stop 10% short under zoom, so stretch them back to the full window */
-  .app,.auth2{height:calc(100dvh / .9)}
-  .sys{min-height:calc(100dvh / .9)}
-}
+/* ---------- whole UI 10% smaller, on desktop and on phones/tablets ---------- */
+html{zoom:.9}
+/* viewport-sized boxes would stop 10% short under zoom, so stretch them back to the full window */
+.app,.app.nodock{height:calc(100dvh / .9)}
+.sys{min-height:calc(100dvh / .9)}
+@media (min-width:900px){ .auth2{height:calc(100dvh / .9)} }
 
 /* ---------- full-screen player (desktop) + blurred cover backdrop (also behind the phone sheet) ---------- */
 .nf-bg{position:absolute;inset:-80px;background:center/cover no-repeat;filter:blur(64px) saturate(1.5) brightness(.6);transform:scale(1.1);animation:fade .6s both;pointer-events:none}
@@ -947,10 +945,8 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
 .import input[type=file]{margin-top:10px;color:var(--text-2);font-size:13px}
 
 /* ---------- login / sign up: crisp, plain text (no page zoom, plain system font in the fields) ---------- */
-@media (min-width:900px){
-  html:has(.auth2){zoom:1}                      /* the 0.9 zoom above made every glyph land on a fractional pixel = blurry text */
-  html:has(.auth2) .auth2{height:100dvh}
-}
+html:has(.auth2){zoom:1}                        /* the 0.9 zoom above made every glyph land on a fractional pixel = blurry text */
+@media (min-width:900px){ html:has(.auth2) .auth2{height:100dvh} }
 .auth2 .field input{
   font-family:system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;
   font-size:16px;font-weight:400;letter-spacing:0;line-height:normal;

@@ -185,7 +185,7 @@ function parseSongs(text: string): { title: string; artist: string }[] {
 export function Import({ lists, say, reload }: any) {
   const [mode, setMode] = useState<'link' | 'paste'>('link');
   const [url, setUrl] = useState('');
-  const [text, setText] = useState('');
+  const [text, setText] = useState(''); const [fname, setFname] = useState('');   // fname = uploaded file's name, used as the playlist name
   const [target, setTarget] = useState('new');
   const [p, setP] = useState<any>(null);
   const [miss, setMiss] = useState<string[]>([]);
@@ -194,7 +194,7 @@ export function Import({ lists, say, reload }: any) {
   const [doneId, setDoneId] = useState<number | null>(null);
   const stop = useRef(false);
 
-  const onFile = async (f?: File | null) => { if (f) { setText(await f.text()); setMode('paste'); } };
+  const onFile = async (f?: File | null) => { if (f) { setText(await f.text()); setFname(f.name.replace(/\.(csv|txt)$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)); setMode('paste'); } };
 
   async function run() {
     setBusy(true); setMiss([]); setP(null); setDoneId(null); setNote(''); stop.current = false;
@@ -208,6 +208,7 @@ export function Import({ lists, say, reload }: any) {
     } else {
       list = parseSongs(text);
       if (!list.length) { setBusy(false); return say('No songs found in that text'); }
+      if (fname) name = fname; // an Exportify file is named after its playlist
     }
     const room = target === 'new' ? MAX_LIST : Math.max(0, MAX_LIST - (lists.find((l: any) => l.id === +target)?.count || 0));
     const tracks = list.slice(0, room);
@@ -228,7 +229,7 @@ export function Import({ lists, say, reload }: any) {
       setP({ done: Math.min(i + 5, tracks.length), total: tracks.length });
       if (r.full) break;
     }
-    setMiss(m); setBusy(false); setDoneId(id); reload(); say(stop.current ? 'Import stopped. Songs so far are saved' : 'Import finished');
+    setMiss(m); setBusy(false); setDoneId(id); reload(); say(stop.current ? 'Import stopped. Songs so far are saved' : target === 'new' ? `Imported "${name}"` : 'Import finished');
   }
 
   const pct = p ? (p.done / p.total) * 100 : 0;
@@ -250,7 +251,7 @@ export function Import({ lists, say, reload }: any) {
         ) : (
           <label className="field">
             <span>Songs (one per line, &ldquo;Artist - Title&rdquo;) or a CSV file</span>
-            <textarea className="paste" rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder={'Arijit Singh - Tum Hi Ho\nThe Weeknd - Blinding Lights'} spellCheck={false} />
+            <textarea className="paste" rows={8} value={text} onChange={(e) => { setText(e.target.value); setFname(''); }} placeholder={'Arijit Singh - Tum Hi Ho\nThe Weeknd - Blinding Lights'} spellCheck={false} />
             <small>{text.trim() ? `${parseSongs(text).length} songs found` : 'Tip: export your Spotify playlist with Exportify (exportify.net) and upload the CSV here. All 400 songs work.'}</small>
             <input type="file" accept=".csv,.txt,text/csv,text/plain" onChange={(e) => onFile(e.target.files?.[0])} aria-label="Upload a CSV or text file" />
           </label>

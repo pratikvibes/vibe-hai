@@ -457,11 +457,30 @@ function findTrackList(o: any, depth = 0): { list: any[]; owner: any } | null {
   return null;
 }
 
+/** Spotify's public oEmbed gives the playlist's real title and picture with no keys, so it is the most dependable
+    source for the name (the embed page layout changes from time to time). Never throws. */
+async function spotifyOembed(id: string): Promise<{ name: string | null; thumb: string | null }> {
+  try {
+    const r = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent('https://open.spotify.com/playlist/' + id)}`, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(7000) });
+    if (!r.ok) return { name: null, thumb: null };
+    const j: any = await r.json();
+    return { name: goodName(j?.title), thumb: typeof j?.thumbnail_url === 'string' ? j.thumbnail_url : null };
+  } catch { return { name: null, thumb: null }; }
+}
+
+/** A usable playlist name, or null: drops Spotify's generic page titles and the " | Spotify" / "playlist by X" tails. */
+function goodName(v: any): string | null {
+  if (typeof v !== 'string') return null;
+  const t = v.replace(/\s+/g, ' ').replace(/\s*[|\u2013\u2014-]\s*(playlist by .*|spotify)$/i, '').trim();
+  return t && !/^(spotify|spotify embed|spotify - web player|web player|playlist)$/i.test(t) ? t.slice(0, 60) : null;
+}
+
 export async function spotifyPlaylist(url: string) {
   const m = url.match(/playlist[/:]([A-Za-z0-9]{10,})/);
   if (!m) throw new Error('Paste a Spotify playlist link (it looks like open.spotify.com/playlist/...)');
+  const meta = spotifyOembed(m[1]);   // starts now, so the name costs no extra waiting
   const full = await spotifyApi(m[1]);
-  if (full) return { ...full, partial: false };  // (includes coverUrl)
+  if (full) { const o = await meta; return { ...full, name: o.name || goodName(full.name) || 'Spotify import', coverUrl: full.coverUrl || o.thumb, partial: false }; }
 
   let html = '';
   try {
@@ -477,5 +496,8 @@ export async function spotifyPlaylist(url: string) {
   const tracks: SpTrack[] = (found?.list || []).filter((t: any) => t?.title).map((t: any) => ({ title: t.title, artist: t.subtitle || '' }));
   if (!tracks.length) throw new Error('No tracks found. The playlist must be public.');
   const entity = data?.props?.pageProps?.state?.data?.entity;
-  return { name: e?.name || entity?.name || 'Spotify import', tracks, partial: tracks.length >= 100, coverUrl: embedCover(entity, e) };
+  const o = await meta;
+  const og = html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]*)"/i)?.[1] || html.match(/<title>([^<]*)<\/title>/i)?.[1];
+  const name = o.name || goodName(entity?.name) || goodName(e?.name) || goodName(entity?.title) || goodName(e?.title) || goodName(og?.replace(/&amp;/g, '&').replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"')) || 'Spotify import';
+  return { name, tracks, partial: tracks.length >= 100, coverUrl: embedCover(entity, e) || o.thumb };
 }
