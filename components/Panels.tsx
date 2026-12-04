@@ -13,7 +13,7 @@ export function activeLine(lines: Line[], t: number) {
 }
 
 /* ---------- full synced lyrics ---------- */
-export function LyricLines({ lyr, cur, offset, onSeek }: { lyr: Lyr; cur: number; offset: number; onSeek: (s: number) => void }) {
+export function LyricLines({ lyr, cur, offset, onSeek, onPick }: { lyr: Lyr; cur: number; offset: number; onSeek: (s: number) => void; onPick?: (l: Line) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const touched = useRef(0);
   const lines = lyr?.lines || [];
@@ -29,9 +29,9 @@ export function LyricLines({ lyr, cur, offset, onSeek }: { lyr: Lyr; cur: number
   if (!lines.length && !lyr.plain) return <div className="lyr-none"><Icon n="lyrics" size={28} /><b>No lyrics found for this one</b><span>Live titles sometimes differ from the studio version.</span></div>;
   if (!lines.length) return <div className="lyr plain"><p>{lyr.plain}</p></div>;
   return (
-    <div className="lyr" ref={box} onWheel={() => (touched.current = Date.now())} onTouchMove={() => (touched.current = Date.now())}>
+    <div className={'lyr' + (onPick ? ' pick' : '')} ref={box} onWheel={() => (touched.current = Date.now())} onTouchMove={() => (touched.current = Date.now())}>
       {lines.map((l, i) => (
-        <button key={i} data-a={i === a ? 1 : 0} className={i === a ? 'a' : i < a ? 'p' : ''} onClick={() => onSeek(Math.max(0, l.t - offset))}>{l.s || '\u266a'}</button>
+        <button key={i} data-a={i === a ? 1 : 0} className={i === a ? 'a' : i < a ? 'p' : ''} onClick={() => (onPick ? onPick(l) : onSeek(Math.max(0, l.t - offset)))}>{l.s || '\u266a'}</button>
       ))}
     </div>
   );
@@ -64,22 +64,28 @@ export function NowPanel({ track, ctx, liked, lyr, cur, dur, no, playing, offset
 
 /* ---------- right panel / page: Lyrics ---------- */
 export function LyricsPanel({ track, lyr, cur, offset, setOffset, onSeek, onClose }: any) {
+  const [pick, setPick] = useState(false);
+  useEffect(() => setPick(false), [track?.id]);
+  const SRC: Record<string, string> = { lrclib: 'LRCLIB', netease: 'NetEase', qq: 'QQ Music', 'lyrics.ovh': 'lyrics.ovh' };
   return (
     <>
       {onClose && <div className="dock-h"><h3>Lyrics</h3><button className="ib" onClick={onClose} aria-label="Close panel"><Icon n="x" size={18} /></button></div>}
       {!track ? <div className="dock-empty"><img src="/logo-mark.svg" alt="" width={72} height={72} /><p>Play a song and its lyrics follow along here.</p><Link className="btn solid sm" href="/search">Find a song</Link></div> : (
         <>
           <div className="lyr-top">
-            <div className="info"><b>{track.title}</b><span>{track.artist}</span></div>
+            <div className="info"><b>{track.title}</b><span>{track.artist}{lyr?.source ? ` \u00b7 via ${SRC[lyr.source] || lyr.source}` : ''}</span></div>
             {lyr?.lines && (
               <div className="sync" title="If the words run early or late, nudge them">
                 <button className="ib txt" onClick={() => setOffset(+(offset - 0.5).toFixed(1))} aria-label="Lyrics later, minus half a second" title="Later"><Icon n="down" size={14} />&minus;0.5</button>
                 <span aria-live="polite">{offset > 0 ? '+' : ''}{offset.toFixed(1)}s</span>
                 <button className="ib txt" onClick={() => setOffset(+(offset + 0.5).toFixed(1))} aria-label="Lyrics earlier, plus half a second" title="Earlier"><Icon n="up" size={14} />+0.5</button>
+                <button className={'ib txt' + (pick ? ' on' : '')} onClick={() => setPick(!pick)} aria-pressed={pick} title="Tap the line you are hearing right now and the lyrics lock to it">{pick ? 'Cancel' : 'Sync'}</button>
+                {offset !== 0 && !pick && <button className="ib txt" onClick={() => setOffset(0)} title="Back to the original timing">Reset</button>}
               </div>
             )}
           </div>
-          <LyricLines lyr={lyr} cur={cur} offset={offset} onSeek={onSeek} />
+          {pick && <p className="sync-hint" role="status">Tap the line you are hearing right now.</p>}
+          <LyricLines lyr={lyr} cur={cur} offset={offset} onSeek={onSeek} onPick={pick ? (l: Line) => { setOffset(+(l.t - cur).toFixed(1)); setPick(false); } : undefined} />
         </>
       )}
     </>

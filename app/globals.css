@@ -121,7 +121,13 @@ button.av:hover,a.av:hover{transform:scale(1.06)}
 .auth2-brand{position:relative;display:grid;grid-template-rows:auto 1fr auto;padding:clamp(24px,4vw,56px);overflow:hidden;background:radial-gradient(60% 50% at 30% 20%,rgba(244,86,106,.10),transparent 70%),radial-gradient(rgba(255,255,255,.04) 1px,transparent 1px) 0 0/24px 24px,var(--bg-1)}
 .auth2-brand .logo{width:min(230px,52%)}
 .auth2-stage{display:grid;place-items:center;align-content:center;gap:28px}
-.auth2-cd{width:clamp(180px,min(28vw,36dvh),380px)}
+.auth2-cd{position:relative;display:grid;place-items:center;width:clamp(200px,min(30vw,44dvh),400px);aspect-ratio:1/1;margin-inline:auto}
+.auth2-cd::before{content:"";position:absolute;inset:-18%;border-radius:50%;background:radial-gradient(closest-side,rgba(244,86,106,.22),rgba(47,194,168,.08) 55%,transparent 72%);pointer-events:none}
+.bcd{position:relative;display:block;width:100%;height:100%;filter:drop-shadow(0 22px 36px rgba(0,0,0,.6))}
+.bcd-spin{transform-box:fill-box;transform-origin:center;animation:cdspin 9s linear infinite}
+.bcd-arm{transform-box:view-box;transform-origin:432px 86px;animation:bcdarm 1.4s var(--ease) .15s both}
+@keyframes bcdarm{from{transform:rotate(-20deg)}to{transform:none}}
+@media (prefers-reduced-motion:reduce){.bcd-spin,.bcd-arm{animation:none}}
 .auth2-eq{display:flex;align-items:flex-end;gap:4px;height:44px}
 .auth2-eq i{width:6px;border-radius:2px;background:var(--grad);opacity:.8;height:30%;animation:eqb 1s ease-in-out infinite}
 .auth2-eq i:nth-child(3n){animation-delay:.2s}.auth2-eq i:nth-child(3n+1){animation-delay:.45s}.auth2-eq i:nth-child(5n){animation-delay:.1s}
@@ -160,7 +166,7 @@ button.av:hover,a.av:hover{transform:scale(1.06)}
 .auth2-alt a:hover{text-decoration-color:var(--accent)}
 .auth2-links{display:flex;justify-content:center;gap:16px;color:var(--text-3);font-size:13px}
 .auth2-links a:hover{color:var(--text)}
-.auth2.fast .cdp.brand .cdp-spin{animation-duration:.8s}
+.auth2.fast .bcd-spin{animation-duration:.8s}
 
 /* ---------- system pages ---------- */
 .sys{min-height:100dvh;display:grid;place-content:center;justify-items:center;gap:16px;padding:24px;text-align:center;background:var(--bg-0)}
@@ -599,7 +605,7 @@ kbd{display:inline-block;min-width:28px;padding:3px 8px;border:1.5px solid var(-
   .auth2{grid-template-columns:1fr}
   .auth2-brand{grid-template-rows:auto;grid-auto-flow:column;align-items:center;justify-content:space-between;padding:calc(var(--st) + 16px) 20px 16px}
   .auth2-brand .logo{width:150px}
-  .auth2-stage{gap:0}.auth2-cd{width:72px}.auth2-eq{display:none}
+  .auth2-stage{display:none}
   .auth2-foot{display:none}
   .auth2-form{align-items:start;padding:24px 20px calc(var(--sb) + 24px)}
   .auth2-cta{position:sticky;bottom:calc(var(--sb) + 8px);background:linear-gradient(transparent,var(--bg-0) 30%);padding-top:12px}
@@ -939,3 +945,35 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
 .import .paste{width:100%;resize:vertical;min-height:140px;padding:12px 14px;border-radius:var(--r-sm);background:var(--bg-2);border:1px solid var(--line);color:var(--text);line-height:1.5}
 .import .paste:focus{border-color:var(--accent);outline:0}
 .import input[type=file]{margin-top:10px;color:var(--text-2);font-size:13px}
+
+/* ---------- login / sign up: crisp, plain text (no page zoom, plain system font in the fields) ---------- */
+@media (min-width:900px){
+  html:has(.auth2){zoom:1}                      /* the 0.9 zoom above made every glyph land on a fractional pixel = blurry text */
+  html:has(.auth2) .auth2{height:100dvh}
+}
+.auth2 .field input{
+  font-family:system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;
+  font-size:16px;font-weight:400;letter-spacing:0;line-height:normal;
+  -webkit-font-smoothing:auto;-moz-osx-font-smoothing:auto;text-rendering:auto;font-synthesis:none;
+  color:#fff;caret-color:var(--accent);transform:none;filter:none;
+}
+.auth2 .field input:-webkit-autofill,.auth2 .field input:-webkit-autofill:hover,.auth2 .field input:-webkit-autofill:focus{
+  -webkit-text-fill-color:#fff;caret-color:#fff;font-family:inherit;
+  box-shadow:0 0 0 100px var(--bg-1) inset;transition:background-color 99999s;
+}
+.auth2 .pw input{font-size:16px;letter-spacing:.04em}
+@media (min-width:1024px) and (max-height:960px){
+  .auth2-col{gap:14px}.auth2-fields{gap:12px}.field{gap:6px}
+  .field.big input{height:46px}.auth2 .btn.solid.wide{height:50px;font-size:16px}
+  .auth2-col h1{font-size:28px}.auth2-col .sub{margin-top:4px}
+  .auth2-note{display:none}.seg a{height:36px}
+}
+@media (min-width:1024px) and (max-height:800px){
+  .auth2-eq,.auth2-list{display:none}
+  .auth2-links{display:none}.auth2-col .sub{display:none}
+}
+
+/* ---------- lyrics: tap-a-line sync ---------- */
+.sync .ib.on{color:var(--accent)}
+.sync-hint{margin:0 0 6px;color:var(--accent);font-size:13px}
+.lyr.pick button{cursor:crosshair}.lyr.pick button:hover{background:var(--bg-3)}

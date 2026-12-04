@@ -1,6 +1,7 @@
 export type T = { id: string; title: string; artist: string; thumb: string; duration: number; row?: number; added?: string; auto?: boolean };
 export type Line = { t: number; s: string };
-export type Lyr = { lines: Line[] | null; plain: string | null } | null;
+/** source = where the words came from; shift = seconds the words are moved by default when the video is a bit longer than the song (negative = later) */
+export type Lyr = { lines: Line[] | null; plain: string | null; source?: string; shift?: number } | null;
 
 /** A playlist can hold at most this many songs (enforced again on the server). */
 export const MAX_LIST = 500;

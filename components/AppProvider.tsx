@@ -250,10 +250,15 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   // lyrics: fetched as soon as a song starts, so the panel preview is ready
   useEffect(() => {
     setLyr(null); if (!track) return;
-    let live = true;
-    try { setOffsetState(+(localStorage.getItem('vh_off_' + track.id) || 0)); } catch { setOffsetState(0); }
+    let live = true, saved: string | null = null;
+    try { saved = localStorage.getItem('vh_off_' + track.id); } catch {}
+    setOffsetState(+(saved || 0));
     api(`/api/lyrics?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&duration=${Math.round(track.duration || 0)}`)
-      .then((d) => { if (live) setLyr(d?.error ? { lines: null, plain: null } : d); });
+      .then((d) => {
+        if (!live) return;
+        setLyr(d?.error ? { lines: null, plain: null } : d);
+        if (saved === null && d?.lines && d?.shift) setOffsetState(d.shift); // video is longer than the song: start the words later (you can still nudge or reset)
+      });
     return () => { live = false; };
   }, [track?.id]); // eslint-disable-line
   const setOffset = (v: number) => { setOffsetState(v); if (track) try { localStorage.setItem('vh_off_' + track.id, String(v)); } catch {} };

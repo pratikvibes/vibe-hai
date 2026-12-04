@@ -73,7 +73,7 @@ export function Dialog({ onClose, title, children, wide }: any) {
 }
 
 /* ---------- Playlist editor ---------- */
-async function toCover(file: File): Promise<string> {
+async function toCover(file: Blob): Promise<string> {
   const bmp = await createImageBitmap(file);
   const s = Math.min(bmp.width, bmp.height);
   const c = document.createElement('canvas');
@@ -198,11 +198,13 @@ export function Import({ lists, say, reload }: any) {
 
   async function run() {
     setBusy(true); setMiss([]); setP(null); setDoneId(null); setNote(''); stop.current = false;
-    let name = 'Imported songs', list: { title: string; artist: string }[] = [], partial = false;
+    let name = 'Imported songs', list: { title: string; artist: string }[] = [], partial = false, cover: string | null = null;
     if (mode === 'link') {
       const d = await api('/api/import/spotify', 'POST', { url });
       if (d.error) { setBusy(false); return say(d.error); }
       name = d.name; list = d.tracks; partial = !!d.partial;
+      // Spotify's playlist picture, squared and shrunk to our 360px cover size (same as a cover you upload yourself)
+      if (d.cover) { try { cover = await toCover(await (await fetch(d.cover)).blob()); } catch { cover = null; } }
     } else {
       list = parseSongs(text);
       if (!list.length) { setBusy(false); return say('No songs found in that text'); }
@@ -212,7 +214,7 @@ export function Import({ lists, say, reload }: any) {
     const m: string[] = list.length > room ? [`${list.length - room} songs skipped: a playlist holds ${MAX_LIST} songs at most`] : [];
     if (!tracks.length) { setBusy(false); return say(`That playlist is already full (${MAX_LIST} songs)`); }
     if (partial) setNote(`Spotify's link only shared the first ${list.length} songs. To get every song, use "Paste a song list" (export your playlist as CSV with Exportify) since Spotify no longer lets apps read the full song list of a playlist from its link.`);
-    const created = target === 'new' ? await api('/api/playlists', 'POST', { name: name === 'Imported songs' ? 'Imported songs' : name }) : null;
+    const created = target === 'new' ? await api('/api/playlists', 'POST', { name: name === 'Imported songs' ? 'Imported songs' : name, cover }) : null;
     if (created && !created.id) { setBusy(false); return say(created.error || 'Could not create the playlist'); }
     const id = created ? created.id : +target;
     setP({ done: 0, total: tracks.length });

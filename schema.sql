@@ -26,3 +26,7 @@ ALTER TABLE playlist_tracks ADD COLUMN IF NOT EXISTS added_at TIMESTAMPTZ DEFAUL
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT;
 ALTER TABLE queue ADD COLUMN IF NOT EXISTS pos INT DEFAULT 0;
+
+-- lyrics found once are kept for every user (lyrics are public data); synced ones for 30 days, text-only for 1 day
+CREATE TABLE IF NOT EXISTS lyrics_cache (
+  key TEXT PRIMARY KEY, data JSONB NOT NULL, synced BOOLEAN NOT NULL DEFAULT false, updated_at TIMESTAMPTZ DEFAULT now());

@@ -174,7 +174,7 @@ export function candidates(title: string, channel: string) {
   return out.slice(0, 5);
 }
 
-/* ---------------- lyrics (LRCLIB) ---------------- */
+/* ---------------- lyrics: LRCLIB first, then NetEase + QQ Music (synced), then plain text ---------------- */
 type Rec = { trackName?: string; artistName?: string; duration?: number; instrumental?: boolean; plainLyrics?: string | null; syncedLyrics?: string | null };
 
 async function lrc<TT>(path: string, params: Record<string, string>): Promise<TT | null> {
@@ -200,9 +200,81 @@ export function parseLrc(text: string): Line[] {
   return out.sort((a, b) => a.t - b.t);
 }
 
-const lyricCache = new Map<string, any>();
+export type LyricsOut = { lines: Line[] | null; plain: string | null; source?: string; shift?: number };
+
+const lyricCache = new Map<string, LyricsOut>();
 const norm = (x: string) => x.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
 const toks = (x: string) => norm(x).split(' ').filter((w) => w.length > 1);
+
+/* ---- extra synced sources (no keys needed). Each one is best effort: any failure just means "no result". ---- */
+async function getJson(url: string, headers: Record<string, string>, ms = 4500): Promise<any | null> {
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json', ...headers }, signal: ctl.signal });
+    if (!r.ok) return null;
+    const t = await r.text();
+    try { return JSON.parse(t); } catch { const m = t.match(/\{[\s\S]*\}/); try { return m ? JSON.parse(m[0]) : null; } catch { return null; } }
+  } catch { return null; } finally { clearTimeout(timer); }
+}
+
+/** "作词 : someone", "Lyrics by: x" ... credit lines some sources put at the top; they are not sung */
+const CREDIT = /^\s*(作词|作曲|编曲|制作人|混音|母带|监制|词|曲|lyrics?|words?|music|composer|composed|arranger|arranged|producer|produced|written)\s*(by)?\s*[:\uFF1A]/i;
+const noCredits = (ls: Line[]) => ls.filter((l) => !CREDIT.test(l.s));
+const unent = (t: string) => t.replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(+n)).replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+
+type Ext = { source: 'netease' | 'qq'; name: string; artists: string; duration: number; lrc: () => Promise<string | null> };
+
+async function neteaseSearch(q: string): Promise<Ext[]> {
+  const H = { Referer: 'https://music.163.com/' };
+  const j = await getJson(`https://music.163.com/api/search/get/web?${new URLSearchParams({ csrf_token: '', hlpretag: '', hlposttag: '', s: q, type: '1', offset: '0', total: 'true', limit: '6' })}`, H);
+  return ((j?.result?.songs || []) as any[]).filter((s) => s?.id && s?.name).map((s): Ext => ({
+    source: 'netease', name: String(s.name), artists: (s.artists || s.ar || []).map((a: any) => a?.name).filter(Boolean).join(' '),
+    duration: Math.round((s.duration || s.dt || 0) / 1000),
+    lrc: async () => (await getJson(`https://music.163.com/api/song/lyric?id=${s.id}&lv=1&kv=1&tv=-1`, H))?.lrc?.lyric || null,
+  }));
+}
+
+async function qqSearch(q: string): Promise<Ext[]> {
+  const H = { Referer: 'https://y.qq.com/' };
+  const j = await getJson(`https://c.y.qq.com/soso/fcgi-bin/client_search_cp?${new URLSearchParams({ w: q, format: 'json', n: '6', p: '1', cr: '1', g_tk: '5381' })}`, H);
+  return ((j?.data?.song?.list || []) as any[]).filter((s) => (s?.songmid || s?.mid) && (s?.songname || s?.name)).map((s): Ext => ({
+    source: 'qq', name: String(s.songname || s.name), artists: (s.singer || []).map((a: any) => a?.name).filter(Boolean).join(' '),
+    duration: Number(s.interval) || 0,
+    lrc: async () => {
+      const l = await getJson(`https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?${new URLSearchParams({ songmid: String(s.songmid || s.mid), format: 'json', nobase64: '1', g_tk: '5381' })}`, H);
+      let t: string = typeof l?.lyric === 'string' ? l.lyric : '';
+      if (t && !/\[\d+:\d+/.test(t)) { try { t = Buffer.from(t, 'base64').toString('utf8'); } catch {} } // in case it came base64 anyway
+      return t ? unent(t) : null;
+    },
+  }));
+}
+
+/** Synced lyrics from NetEase + QQ Music for songs LRCLIB lacks (or only has with a different length).
+    A hit must look like the same song (title words, artist, length) before we trust it. */
+async function externalLyrics(cands: { track: string; artist: string }[], title: string, artist: string, duration: number) {
+  const qs = [...new Set(cands.slice(0, 2).map((c) => `${c.artist} ${c.track}`.trim()).filter(Boolean))];
+  if (!qs.length && clean(title)) qs.push(clean(title));
+  if (!qs.length) return [];
+  const all = (await Promise.all(qs.flatMap((q) => [neteaseSearch(q), qqSearch(q)]))).flat();
+  const wantT = new Set(toks(title)), wantA = new Set([...toks(cleanArtist(artist)), ...toks(title)]);
+  const ct = norm(clean(title)), seen = new Set<string>();
+  const ok = all.filter((e) => {
+    const k = `${e.source}|${e.name}|${e.artists}|${e.duration}`; if (seen.has(k)) return false; seen.add(k);
+    const rt = toks(e.name), nm = norm(e.name);
+    const nameOk = (rt.length && rt.filter((w) => wantT.has(w)).length / rt.length >= 0.6) || (nm.length > 2 && ct.length > 2 && (ct.includes(nm) || nm.includes(ct)));
+    const durGap = duration && e.duration ? Math.abs(e.duration - duration) : 999;
+    const artOk = !e.artists || toks(e.artists).some((w) => wantA.has(w)) || durGap <= 3; // same length within 3 s is a strong sign
+    return nameOk && artOk && (durGap === 999 || durGap <= 15);
+  });
+  const rank = (e: Ext) => (duration && e.duration ? Math.abs(e.duration - duration) : 20);
+  const top = ok.sort((a, b) => rank(a) - rank(b)).slice(0, 4);
+  const got = await Promise.all(top.map(async (e) => {
+    const raw = await e.lrc(); if (!raw) return null;
+    const lines = noCredits(parseLrc(raw)); if (lines.length <= 3) return null;
+    return { lines, source: e.source as string, dur: e.duration, gap: rank(e) };
+  }));
+  return got.filter((x): x is { lines: Line[]; source: string; dur: number; gap: number } => !!x);
+}
 
 /** plain lyrics from a second source when LRCLIB has nothing */
 async function ovh(artist: string, track: string): Promise<string | null> {
@@ -216,9 +288,9 @@ async function ovh(artist: string, track: string): Promise<string | null> {
   } catch { return null; } finally { clearTimeout(timer); }
 }
 
-export async function getLyrics(title: string, artist: string, duration = 0) {
+export async function getLyrics(title: string, artist: string, duration = 0): Promise<LyricsOut> {
   const key = `${title}|${artist}|${Math.round(duration)}`;
-  if (lyricCache.has(key)) return lyricCache.get(key);
+  if (lyricCache.has(key)) return lyricCache.get(key)!;
 
   const cands = candidates(title, artist);
   const pool: Rec[] = [];
@@ -267,16 +339,33 @@ export async function getLyrics(title: string, artist: string, duration = 0) {
   usable.sort((a, b) => score(a) - score(b));
   const best = usable[0];
 
-  const lines = best?.syncedLyrics ? parseLrc(best.syncedLyrics) : [];
-  const res: { lines: Line[] | null; plain: string | null } = {
-    lines: lines.length > 3 ? lines : null,
-    plain: best?.plainLyrics || (best?.syncedLyrics ? lines.map((l) => l.s).join('\n') : null),
-  };
+  // A synced file whose last line is later than the video itself is from a longer version: its timing can't be right.
+  const fits = (ls: Line[]) => !duration || !ls.length || ls[ls.length - 1].t <= duration + 8;
+  const all = best?.syncedLyrics ? parseLrc(best.syncedLyrics) : [];
+  const own = all.length > 3 && fits(all) ? all : null;
+  let plain: string | null = best?.plainLyrics || (all.length ? all.map((l) => l.s).join('\n') : null);
+  let chosen: { lines: Line[] | null; source: string; dur: number } = { lines: own, source: 'lrclib', dur: best?.duration || 0 };
+  const ownGap = own && best ? gap(best) : Infinity;
 
-  // 4) still nothing: a second lyrics source (plain text, not time-synced)
+  // 3b) LRCLIB has no synced lyrics, or only a version whose length differs from this video: ask NetEase + QQ Music
+  if (!chosen.lines || (duration > 0 && ownGap > 5)) {
+    const ext = (await externalLyrics(cands, title, artist, duration)).filter((x) => fits(x.lines)).sort((a, b) => a.gap - b.gap)[0];
+    if (ext && (!chosen.lines || ext.gap + 2 < ownGap)) {
+      chosen = { lines: ext.lines, source: ext.source, dur: ext.dur };
+      if (!plain) plain = ext.lines.map((l) => l.s).filter(Boolean).join('\n');
+    }
+  }
+
+  // The lyric file's song is shorter than this video by a few seconds: almost always an intro, so start the words later.
+  let shift = 0;
+  if (chosen.lines && duration > 0 && chosen.dur > 0) { const d = duration - chosen.dur; if (d >= 3 && d <= 40) shift = -Math.round(d * 10) / 10; }
+
+  const res: LyricsOut = { lines: chosen.lines, plain, source: chosen.lines || plain ? chosen.source : undefined, shift: shift || undefined };
+
+  // 4) still nothing: plain (not time-synced) text from another source
   if (!res.lines && !res.plain) {
     const tries = cands.filter((c) => c.artist).slice(0, 3);
-    for (const c of tries) { const t = await ovh(c.artist, c.track); if (t) { res.plain = t; break; } }
+    for (const c of tries) { const t = await ovh(c.artist, c.track); if (t) { res.plain = t; res.source = 'lyrics.ovh'; break; } }
   }
 
   if (lyricCache.size > 200) lyricCache.clear();
@@ -287,9 +376,48 @@ export async function getLyrics(title: string, artist: string, duration = 0) {
 /* ---------------- spotify import ---------------- */
 export type SpTrack = { title: string; artist: string };
 
+/** Spotify lists a playlist's images biggest first (640, 300, 60). Take the smallest one that is still at least 300px wide
+    (plenty for our 360px cover) so we download as little as possible; otherwise the biggest. Accepts both the Web API shape
+    ([{url,width}]) and the embed-page shape ({sources:[{url,width}]}). */
+function pickImage(arr: any): string | null {
+  const list = (Array.isArray(arr) ? arr : arr?.sources || []).filter((i: any) => typeof i?.url === 'string' && i.url.startsWith('https://'));
+  if (!list.length) return null;
+  const big = list.filter((i: any) => (i.width || 0) >= 300).sort((a: any, b: any) => a.width - b.width);
+  return (big[0] || list.slice().sort((a: any, b: any) => (b.width || 0) - (a.width || 0))[0]).url;
+}
+
+/** the playlist's own picture from the embed page data (direct keys of the playlist only, never a song's art) */
+function embedCover(...owners: any[]): string | null {
+  for (const o of owners) {
+    if (!o || typeof o !== 'object') continue;
+    const u = pickImage(o.coverArt) || pickImage(o.images) || pickImage(o.image) || pickImage(o.visualIdentity?.image);
+    if (u) return u;
+  }
+  return null;
+}
+
+/** Download a Spotify cover on the server (the browser may not read Spotify's image host directly) and hand it back as a
+    data URL. Only Spotify's own image hosts are allowed, images only, 3 MB at most. Returns null on any problem: a missing
+    cover must never break an import. */
+export async function fetchSpotifyCover(url: string | null): Promise<string | null> {
+  try {
+    if (!url) return null;
+    const u = new URL(url);
+    const okHost = u.protocol === 'https:' && /(^|\.)(scdn\.co|spotifycdn\.com)$/i.test(u.hostname);
+    if (!okHost) return null;
+    const r = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (!r.ok) return null;
+    const type = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!/^image\/(jpeg|png|webp)$/.test(type)) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (!buf.length || buf.length > 3 * 1024 * 1024) return null;
+    return `data:${type};base64,${buf.toString('base64')}`;
+  } catch { return null; }
+}
+
 /** Spotify's own API gives the WHOLE playlist (the public embed page only shows the first ~100). Needs a free app's
     SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in the environment; without them we fall back to the embed page. */
-async function spotifyApi(id: string): Promise<{ name: string; tracks: SpTrack[] } | null> {
+async function spotifyApi(id: string): Promise<{ name: string; tracks: SpTrack[]; coverUrl: string | null } | null> {
   const cid = process.env.SPOTIFY_CLIENT_ID, sec = process.env.SPOTIFY_CLIENT_SECRET;
   if (!cid || !sec) return null;
   try {
@@ -301,9 +429,11 @@ async function spotifyApi(id: string): Promise<{ name: string; tracks: SpTrack[]
     if (!tr.ok) return null;
     const token = (await tr.json()).access_token as string;
     const H = { Authorization: 'Bearer ' + token };
-    const meta = await fetch(`https://api.spotify.com/v1/playlists/${id}?fields=name`, { headers: H, signal: AbortSignal.timeout(8000) });
+    const meta = await fetch(`https://api.spotify.com/v1/playlists/${id}?fields=name,images`, { headers: H, signal: AbortSignal.timeout(8000) });
     if (!meta.ok) return null;
-    const name = (await meta.json()).name as string;
+    const mj: any = await meta.json();
+    const name = mj.name as string;
+    const coverUrl = pickImage(mj.images);
     const tracks: SpTrack[] = [];
     // Spotify renamed /tracks to /items in 2026 (and each entry's `track` to `item`): try the new one, then the old one.
     // For playlists the app owner doesn't own or collaborate on, Spotify now returns no songs here, so we fall back to the embed page.
@@ -315,7 +445,7 @@ async function spotifyApi(id: string): Promise<{ name: string; tracks: SpTrack[]
       for (const it of j.items || []) { const t = it?.item || it?.track; if (t?.name) tracks.push({ title: t.name, artist: (t.artists || []).map((a: any) => a.name).join(', ') }); }
       if (!j.next) break;
     }
-    return tracks.length ? { name, tracks } : null;
+    return tracks.length ? { name, tracks, coverUrl } : null;
   } catch { return null; }
 }
 
@@ -331,7 +461,7 @@ export async function spotifyPlaylist(url: string) {
   const m = url.match(/playlist[/:]([A-Za-z0-9]{10,})/);
   if (!m) throw new Error('Paste a Spotify playlist link (it looks like open.spotify.com/playlist/...)');
   const full = await spotifyApi(m[1]);
-  if (full) return { ...full, partial: false };
+  if (full) return { ...full, partial: false };  // (includes coverUrl)
 
   let html = '';
   try {
@@ -346,5 +476,6 @@ export async function spotifyPlaylist(url: string) {
   const e = found?.owner;
   const tracks: SpTrack[] = (found?.list || []).filter((t: any) => t?.title).map((t: any) => ({ title: t.title, artist: t.subtitle || '' }));
   if (!tracks.length) throw new Error('No tracks found. The playlist must be public.');
-  return { name: e?.name || data?.props?.pageProps?.state?.data?.entity?.name || 'Spotify import', tracks, partial: tracks.length >= 100 };
+  const entity = data?.props?.pageProps?.state?.data?.entity;
+  return { name: e?.name || entity?.name || 'Spotify import', tracks, partial: tracks.length >= 100, coverUrl: embedCover(entity, e) };
 }
