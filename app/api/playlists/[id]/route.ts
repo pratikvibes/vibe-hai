@@ -1,4 +1,4 @@
-import { sql } from '@/lib/db'; import { getUserId, json, unauth } from '@/lib/auth'; import { access, newSlug } from '@/lib/access';
+import { sql } from '@/lib/db'; import { getUserId, json, unauth } from '@/lib/auth'; import { access, newSlug } from '@/lib/access'; import { log } from '@/lib/activity';
 export const dynamic = 'force-dynamic';
 export async function GET(_: Request, { params }: any) {
   const uid = await getUserId(); if (!uid) return unauth();
@@ -24,5 +24,6 @@ export async function DELETE(_: Request, { params }: any) {
   const uid = await getUserId(); if (!uid) return unauth();
   const a = await access(uid, params.id); if (!a || a.role !== 'owner') return json({ error: 'Not found' }, 404);
   await sql`DELETE FROM playlists WHERE id=${a.pl.id}`;
+  await log(uid, 'playlist_deleted', null, null, a.pl.name);
   return json({ ok: true });
 }

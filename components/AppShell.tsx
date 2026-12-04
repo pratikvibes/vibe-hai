@@ -8,6 +8,7 @@ import NowFull from './NowFull';
 import { SkelDock, SkelDrop, SkelLib } from './Skeletons';
 import { NowPanel, QueuePanel, LyricsPanel } from './Panels';
 import { Dialog, Editor } from './Views';
+import Bell from './Bell';
 import CtxMenu from './CtxMenu';
 import { useApp } from './AppProvider';
 import { countOf } from './Rows';
@@ -202,9 +203,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           )}
         </div>
-        {mob
-          ? <Link className={'av' + avCls} style={avImg} href="/more" aria-label="Account and more">{!user.avatar && initial}</Link>
-          : <button className={'av' + avCls} style={avImg} onClick={() => setMore(true)} aria-label="Account and more">{!user.avatar && initial}</button>}
+        <div className="gtop-r">
+          <Bell />
+          {mob
+            ? <Link className={'av' + avCls} style={avImg} href="/more" aria-label="Account and more">{!user.avatar && initial}</Link>
+            : <button className={'av' + avCls} style={avImg} onClick={() => setMore(true)} aria-label="Account and more">{!user.avatar && initial}</button>}
+        </div>
       </header>
 
       {/* library */}
@@ -373,8 +377,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <Dialog onClose={() => setMore(false)} title="More">
           <div className="dlg-user"><span className={'av' + avCls} style={avImg}>{!user.avatar && initial}</span><div><b>{shown}</b><span className="mute small">{user.email}</span></div></div>
           <div className="dlg-list">
-            {NAV.filter((n) => !TABBAR.includes(n.k) && n.k !== 'Lyrics').map((n) => <button key={n.k} onClick={() => go_tab(n.k)}><Icon n={n.icon} size={18} />{n.label}</button>)}
             <button onClick={() => { setMore(false); router.push('/u/' + user.username); }}><Icon n="user" size={18} />My profile</button>
+            {NAV.filter((n) => !TABBAR.includes(n.k) && n.k !== 'Lyrics').map((n) => <button key={n.k} onClick={() => go_tab(n.k)}><Icon n={n.icon} size={18} />{n.label}</button>)}
             <button onClick={() => { setMore(false); router.push('/shortcuts'); }}><Icon n="keys" size={18} />Keyboard shortcuts</button>
             <button onClick={() => { setMore(false); router.push('/download'); }}><Icon n="download" size={18} />Get the app</button>
             <button className="danger" onClick={logout}><Icon n="logout" size={18} />Log out</button>

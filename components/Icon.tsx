@@ -10,6 +10,7 @@ const P: Record<string, ReactNode> = {
   repeat1: <><path d="M17 3l3 3-3 3" /><path d="M4 11V9a3 3 0 013-3h13" /><path d="M7 21l-3-3 3-3" /><path d="M20 13v2a3 3 0 01-3 3H4" /><path d="M11 10.5l1.5-1v6" /></>,
   heart: <path d="M12 20.5s-8-4.8-8-10.6A4.4 4.4 0 0112 7.3a4.4 4.4 0 018 2.6c0 5.8-8 10.6-8 10.6z" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  bell: <path d="M6 9a6 6 0 1112 0c0 5 2 6.5 2 6.5H4S6 14 6 9zM10 19a2 2 0 004 0" />,
   queue: <><rect x="4" y="4.5" width="16" height="5" rx="2.5" /><path d="M4 14h16M4 19h16" /></>,
   list: <><path d="M4 6h16M4 12h16M4 18h9" /></>,
   search: <><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></>,

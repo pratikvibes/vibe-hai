@@ -61,3 +61,10 @@ CREATE TABLE IF NOT EXISTS follows (
   created_at TIMESTAMPTZ DEFAULT now(), PRIMARY KEY (follower_id, following_id));
 CREATE INDEX IF NOT EXISTS follows_following_idx ON follows(following_id);
 CREATE INDEX IF NOT EXISTS users_username_lower_idx ON users(lower(username));
+
+-- activity feed (bell): kept for 30 days
+CREATE TABLE IF NOT EXISTS activity (
+  id BIGSERIAL PRIMARY KEY, user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE, actor_id INT REFERENCES users(id) ON DELETE SET NULL,
+  kind TEXT NOT NULL, playlist_id INT, playlist_name TEXT, created_at TIMESTAMPTZ DEFAULT now());
+CREATE INDEX IF NOT EXISTS activity_user_idx ON activity(user_id, created_at DESC);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS activity_seen TIMESTAMPTZ DEFAULT now();

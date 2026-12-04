@@ -351,7 +351,7 @@ export function Stats({ stats }: any) {
 
 
 /* ---------- "Let's find something for your playlist" (live search + Add) ---------- */
-export function AddSongs({ playlistId, full, have, onAdd }: { playlistId: number; full: boolean; have: Set<string>; onAdd: (t: T) => Promise<void> }) {
+export function AddSongs({ playlistId, full, have, onAdd, compact = false }: { playlistId: number; full: boolean; have: Set<string>; onAdd: (t: T) => Promise<void>; compact?: boolean }) {
   const { openMenu } = useApp();
   const [q, setQ] = useState(''); const [res, setRes] = useState<T[]>([]); const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -362,9 +362,9 @@ export function AddSongs({ playlistId, full, have, onAdd }: { playlistId: number
     return () => { live = false; clearTimeout(h); };
   }, [q, playlistId]);
   return (
-    <section className="addsongs" id="add-songs">
-      <h2 className="sec">Let&apos;s find something for your playlist</h2>
-      <label className="sbox slim"><Icon n="search" size={20} /><input placeholder="Search for songs" value={q} onChange={(e) => setQ(e.target.value)} disabled={full} aria-label="Search songs to add" />{q && <button type="button" className="ib bare" onClick={() => setQ('')} aria-label="Clear"><Icon n="x" size={16} /></button>}</label>
+    <section className={'addsongs' + (compact ? ' compact' : '')} id="add-songs">
+      {!compact && <h2 className="sec">Let&apos;s find something for your playlist</h2>}
+      <label className="sbox slim"><Icon n="search" size={20} /><input autoFocus={compact} placeholder="Search for songs" value={q} onChange={(e) => setQ(e.target.value)} disabled={full} aria-label="Search songs to add" />{q && <button type="button" className="ib bare" onClick={() => setQ('')} aria-label="Clear"><Icon n="x" size={16} /></button>}</label>
       {full && <p className="mute pad">This playlist is full ({MAX_LIST} songs max).</p>}
       {busy && !res.length && <SkelRows n={4} label="Searching" />}
       {res.map((t) => (

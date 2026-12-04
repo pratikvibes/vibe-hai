@@ -1,4 +1,4 @@
-import { sql } from '@/lib/db'; import { getUserId, json, unauth } from '@/lib/auth';
+import { sql } from '@/lib/db'; import { getUserId, json, unauth } from '@/lib/auth'; import { log } from '@/lib/activity';
 export const dynamic = 'force-dynamic';
 export async function GET() {
   const uid = await getUserId(); if (!uid) return unauth();
@@ -19,5 +19,6 @@ export async function POST(req: Request) {
   const { name, cover = null } = await req.json();
   if (!name?.trim()) return json({ error: 'Give the playlist a name' }, 400);
   const r = await sql`INSERT INTO playlists(user_id,name,cover) VALUES(${uid},${name.trim().slice(0, 60)},${cover}) RETURNING id`;
+  await log(uid, 'playlist_created', null, r[0].id, name.trim().slice(0, 60));
   return json({ id: r[0].id });
 }
