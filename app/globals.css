@@ -1024,3 +1024,11 @@ html:has(.auth2){zoom:1}                        /* the 0.9 zoom above made every
 .getapp>svg{flex:none;color:var(--accent)}.getapp div{display:grid;line-height:1.25}.getapp b{font:600 14px var(--fd)}.getapp small{color:var(--text-3);font-size:12px}
 .getapp .go{margin-left:auto;color:var(--text-3)}
 @media (max-width:480px){.dl-meta{grid-template-columns:repeat(2,1fr)}.dl-meta div:nth-child(3){border-left:0}.dl-meta div:nth-child(n+3){border-top:1px solid var(--line)}}
+
+/* ---------- single-page settings (add at the very end of app/globals.css) ---------- */
+.setone{display:block;max-width:760px}
+.setone .set{max-width:none;gap:20px;padding-bottom:16px}
+.set-links{display:grid;gap:4px;max-width:760px;padding-bottom:48px}
+.set-links a{display:grid;grid-template-columns:20px minmax(0,1fr) 18px;gap:12px;align-items:center;min-height:52px;padding:8px 14px;border-radius:var(--r-sm);color:var(--text-2);transition:background var(--d-base),color var(--d-base)}
+.set-links a:hover{background:var(--bg-3);color:var(--text)}
+.set-links b{font:600 15px var(--fd);color:var(--text)}

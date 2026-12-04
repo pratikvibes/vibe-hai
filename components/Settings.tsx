@@ -36,7 +36,7 @@ export default function Settings({ section, user, onUser, say, onLogout, autopla
 
   // Ctrl+V / Cmd+V an image anywhere on this page
   useEffect(() => {
-    if (section !== 'profile') return;
+    if (section !== 'profile' && section !== 'all') return;
     const h = (e: ClipboardEvent) => {
       const f = Array.from(e.clipboardData?.files || []).find((x) => x.type.startsWith('image/'));
       if (f) { e.preventDefault(); file(f); }
@@ -47,7 +47,7 @@ export default function Settings({ section, user, onUser, say, onLogout, autopla
 
   // unsaved changes: ask before leaving through any link, and before closing the tab
   useEffect(() => {
-    if (section !== 'profile' || !dirty) return;
+    if ((section !== 'profile' && section !== 'all') || !dirty) return;
     const click = (e: MouseEvent) => {
       const a = (e.target as HTMLElement).closest?.('a[href]') as HTMLAnchorElement | null;
       if (!a || a.target === '_blank' || a.origin !== location.origin || a.pathname === location.pathname) return;
@@ -91,9 +91,10 @@ export default function Settings({ section, user, onUser, say, onLogout, autopla
   };
 
   const initial = (name || uname || '?')[0].toUpperCase();
+  const show = (x: string) => section === 'all' || section === x; // 'all' = every card on one scrolling page
   return (
     <div className="set">
-      {section === 'profile' && <section className="set-card">
+      {show('profile') && <section className="set-card">
         <h3>Profile{dirty && <i className="dirty" title="Unsaved changes" aria-label="Unsaved changes" />}</h3>
         <div className="pf">
           <div className="pf-av">
@@ -121,7 +122,7 @@ export default function Settings({ section, user, onUser, say, onLogout, autopla
         </div>
       </section>}
 
-      {section === 'password' && <section className="set-card">
+      {show('password') && <section className="set-card">
         <h3>Password</h3>
         <div className="pw-grid">
           <label className="field"><span>Current password</span><input type="password" value={cur} onChange={(e) => setCur(e.target.value)} autoComplete="current-password" /></label>
@@ -132,7 +133,7 @@ export default function Settings({ section, user, onUser, say, onLogout, autopla
         <div className="set-actions"><button className="btn solid" disabled={!cur || !pw || !pw2 || pwBusy} onClick={changePw}>{pwBusy ? 'Updating...' : 'Update password'}</button></div>
       </section>}
 
-      {section === 'playback' && <section className="set-card">
+      {show('playback') && <section className="set-card">
         <h3>Playback</h3>
         <div className="set-row">
           <div><b>Autoplay</b><span>When your queue ends, keep playing similar songs.</span></div>
@@ -144,7 +145,7 @@ export default function Settings({ section, user, onUser, say, onLogout, autopla
         </div>
       </section>}
 
-      {section === 'data' && <section className="set-card">
+      {show('data') && <section className="set-card">
         <h3>Your data</h3>
         <div className="set-row">
           <div><b>Clear listening history</b><span>Resets your Wrapped stats. Playlists and liked songs stay.</span></div>

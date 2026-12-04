@@ -1,11 +1,23 @@
 'use client';
-import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import Icon from '@/components/Icon';
+import Settings from '@/components/Settings';
 import { useApp } from '@/components/AppProvider';
 
-/* phone: the list in the layout is the page; desktop: jump to the first section */
-export default function SettingsIndex() {
-  const router = useRouter(); const { mob } = useApp();
-  useEffect(() => { if (!mob) router.replace('/settings/profile'); }, [mob]); // eslint-disable-line
-  return null;
+const LINKS = [
+  { href: '/shortcuts', label: 'Keyboard shortcuts', icon: 'keys' },
+  { href: '/download', label: 'Get the app', icon: 'download' },
+  { href: '/info/about', label: 'About', icon: 'info' },
+];
+
+export default function Page() {
+  const { user, setUser, say, logout, autoplay, setAutoplay } = useApp();
+  return (
+    <>
+      <Settings section="all" user={user} onUser={setUser} say={say} onLogout={logout} autoplay={autoplay} setAutoplay={setAutoplay} />
+      <nav className="set-links" aria-label="More">
+        {LINKS.map((l) => <Link key={l.href} href={l.href}><Icon n={l.icon} size={20} /><b>{l.label}</b><Icon n="right" size={18} /></Link>)}
+      </nav>
+    </>
+  );
 }
