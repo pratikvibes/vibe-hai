@@ -1,15 +1,64 @@
 import express from 'express';
 import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const app = express();
 const PORT = Number(process.env.PORT || 8080);
 const SECRET = (process.env.MP3_WORKER_SECRET || '').trim();
-const MAIN_SITE = (process.env.MAIN_APP_URL || 'https://vibe-hai.vercel.app').trim();
+const rawMain = (process.env.MAIN_APP_URL || 'https://vibe-hai.vercel.app').trim();
+const MAIN_SITE = /^https?:\/\//i.test(rawMain) ? rawMain : `https://${rawMain}`;
 const VALID_ID = /^[\w-]{11}$/;
 const VALID_Q = new Set(['128', '192', '320']);
+
+// Managed local bgutil PO Token HTTP server (127.0.0.1:4416) bundled in Docker
+const POT_ENTRY = '/opt/bgutil-pot/build/main.js';
+const POT_URL = 'http://127.0.0.1:4416';
+let potProc = null;
+let potReady = false;
+let shuttingDown = false;
+
+function startPotServer() {
+  if (shuttingDown || !existsSync(POT_ENTRY)) return;
+  try {
+    potProc = spawn(process.execPath, [POT_ENTRY, '--host', '127.0.0.1', '--port', '4416'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    potReady = true;
+    potProc.stdout.on('data', (d) => {
+      const s = d.toString().trim();
+      if (s) console.log(`[pot] ${s}`);
+    });
+    potProc.stderr.on('data', (d) => {
+      const s = d.toString().trim();
+      if (s) console.warn(`[pot] ${s}`);
+    });
+    potProc.on('exit', (code) => {
+      potReady = false;
+      potProc = null;
+      if (!shuttingDown) {
+        console.warn(`[pot] exited (${code}), restarting in 3s...`);
+        setTimeout(startPotServer, 3000);
+      }
+    });
+  } catch (err) {
+    potReady = false;
+    console.warn('[pot] failed to start:', err?.message || err);
+  }
+}
+
+startPotServer();
+
+const shutdown = () => {
+  shuttingDown = true;
+  if (potProc) {
+    try { potProc.kill('SIGTERM'); } catch {}
+  }
+  process.exit(0);
+};
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
 
 // Optional YouTube cookies support (Netscape format, either raw text or base64) for datacenter IPs
 let cookiesPath = '';
@@ -126,53 +175,287 @@ async function findJioSaavnUrl(title, artist, qKbps) {
   } catch { return null; }
 }
 
+const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Vibe Hai"><title>Vibe Hai</title><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF5A45"/><stop offset=".5" stop-color="#E8456B"/><stop offset="1" stop-color="#2FC2A8"/></linearGradient><radialGradient id="bg" cx=".5" cy=".5" r=".75"><stop offset="0" stop-color="#18181F"/><stop offset="1" stop-color="#0E0E12"/></radialGradient><radialGradient id="vinyl" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#15151B"/><stop offset=".65" stop-color="#0D0D11"/><stop offset="1" stop-color="#09090C"/></radialGradient><linearGradient id="bevel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".3"/><stop offset=".5" stop-color="#fff" stop-opacity=".03"/><stop offset="1" stop-color="#fff" stop-opacity=".16"/></linearGradient><linearGradient id="metal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#CFCCC2"/><stop offset=".35" stop-color="#FFFFFF"/><stop offset=".7" stop-color="#E9E6DC"/><stop offset="1" stop-color="#B9B6AB"/></linearGradient><linearGradient id="metalV" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C9C6BB"/></linearGradient><radialGradient id="cap" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".6" stop-color="#E4E1D6"/><stop offset="1" stop-color="#A9A69B"/></radialGradient><linearGradient id="lg" x1=".15" y1=".1" x2=".85" y2=".9"><stop offset="0" stop-color="#FF5A45"/><stop offset=".48" stop-color="#E8456B"/><stop offset="1" stop-color="#2FC2A8"/></linearGradient></defs><rect width="512" height="512" rx="104" fill="url(#bg)"/><rect x="2" y="2" width="508" height="508" rx="102" fill="none" stroke="#6A6A7E" stroke-width="5"/><circle cx="256" cy="256" r="197" fill="#101015" stroke="#1D1D25" stroke-width="2"/><circle cx="256" cy="256" r="192" fill="url(#vinyl)"/><circle cx="256" cy="256" r="191" fill="none" stroke="url(#bevel)" stroke-width="2"/><circle cx="256" cy="256" r="150" fill="none" stroke="#2A2A34" stroke-width="1.2"/><circle cx="256" cy="256" r="122" fill="none" stroke="#2A2A34" stroke-width="1.2"/><circle cx="256" cy="256" r="92" fill="none" stroke="#34343F" stroke-width="1.2"/><circle cx="256" cy="256" r="80" fill="#0A0A0D"/><circle cx="256" cy="256" r="76" fill="url(#lg)"/><circle cx="256" cy="256" r="61" fill="none" stroke="#fff" stroke-opacity=".32" stroke-width="1.2"/><circle cx="256" cy="256" r="13" fill="#0E0E12"/><circle cx="256" cy="256" r="13" fill="none" stroke="#F4F3EE" stroke-opacity=".8" stroke-width="2"/><circle cx="432" cy="86" r="32" fill="#15151B" stroke="#2A2A34" stroke-width="3"/><path d="M432 86L418 262L342 350" fill="none" stroke="url(#metal)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/><circle cx="432" cy="86" r="22" fill="url(#cap)" stroke="#8A877C" stroke-width="1.2"/><g transform="translate(327.6 366.7) rotate(130.8)"><rect x="-28.5" y="-13.5" width="57" height="27" rx="9" fill="url(#metalV)"/><rect x="-6" y="-8" width="26" height="16" rx="4" fill="#15151B"/><rect x="-4" y="-6" width="22" height="3" rx="1.5" fill="url(#g)"/></g></svg>`;
+
 const LANDING_HTML = `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Vibe Hai MP3 Worker</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>Vibe Hai</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
-    :root { color-scheme: dark; }
-    body {
-      margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
-      background: #07070A; color: #F2F1EC; font-family: system-ui, -apple-system, sans-serif;
+    :root {
+      color-scheme: dark;
+      --grad: linear-gradient(115deg, #FF5A45 0%, #E8456B 48%, #2FC2A8 100%);
+      --cd: min(56vw, 76dvh);
     }
-    .card {
-      max-width: 440px; width: 100%; padding: 28px; border-radius: 20px;
-      background: #15151B; border: 1px solid #2A2A34; text-align: center;
-      box-shadow: 0 24px 64px rgba(0,0,0,.6);
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100dvh;
+      overflow-x: hidden;
+      background: #07070A;
+      color: #F2F1EC;
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
     }
-    .dot {
-      display: inline-block; width: 10px; height: 10px; border-radius: 50%;
-      background: #2FC2A8; margin-right: 8px; box-shadow: 0 0 12px #2FC2A8;
+    .stage {
+      position: relative;
+      min-height: 100dvh;
+      width: 100%;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      align-items: center;
+      padding: clamp(28px, 6vw, 84px);
+      gap: clamp(24px, 5vw, 72px);
+      isolation: isolate;
+      overflow: hidden;
+      background:
+        radial-gradient(62% 52% at 12% 14%, rgba(255, 90, 69, .32), transparent 70%),
+        radial-gradient(58% 50% at 88% 86%, rgba(47, 194, 168, .28), transparent 70%),
+        radial-gradient(48% 48% at 52% 48%, rgba(232, 69, 107, .20), transparent 72%),
+        #07070A;
     }
-    .status { font-size: 13px; color: #A9A9B5; letter-spacing: .04em; text-transform: uppercase; font-weight: 600; }
-    h1 { margin: 12px 0 8px; font-size: 24px; }
-    p { margin: 0 0 22px; color: #A9A9B5; line-height: 1.5; font-size: 15px; }
-    a.btn {
-      display: inline-block; padding: 12px 24px; border-radius: 999px; font-weight: 700;
-      text-decoration: none; color: #fff;
-      background: linear-gradient(110deg, #FF5A45 0%, #E8456B 48%, #2FC2A8 100%);
+    /* Ambient blurred glass sheen over the gradient canvas */
+    .stage::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      -webkit-backdrop-filter: blur(22px);
+      backdrop-filter: blur(22px);
+      background: radial-gradient(circle at 30% 45%, rgba(7, 7, 10, .14), rgba(7, 7, 10, .48) 78%);
+    }
+    /* Soft blurred ambient CD glow in the far background */
+    .cd-ambient {
+      position: fixed;
+      left: -8vw;
+      top: 50%;
+      width: clamp(320px, 62vw, 780px);
+      aspect-ratio: 1;
+      transform: translateY(-50%);
+      border-radius: 50%;
+      z-index: 0;
+      pointer-events: none;
+      filter: blur(42px);
+      opacity: .72;
+      background: conic-gradient(from 40deg, rgba(255, 90, 69, .65), rgba(232, 69, 107, .55), rgba(47, 194, 168, .6), rgba(255, 90, 69, .65));
+      animation: spinSlow 24s linear infinite;
+    }
+    /* Crisp spinning vinyl CD */
+    .cd-col {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      place-items: center;
+    }
+    .wcd {
+      position: relative;
+      width: min(100%, clamp(240px, 38vw, 480px));
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: repeating-radial-gradient(circle at 50% 50%, #0a0a0e 0 1.6px, #17171e 1.6px 3.2px), #0a0a0d;
+      box-shadow:
+        0 0 0 1.5px rgba(255, 255, 255, .08),
+        0 -36px 120px -20px rgba(255, 90, 69, .48),
+        0 42px 120px -20px rgba(47, 194, 168, .44),
+        0 28px 60px rgba(0, 0, 0, .7);
+    }
+    .wcd::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      padding: 2.5px;
+      pointer-events: none;
+      background: conic-gradient(from 210deg, #FF5A45, #E8456B 25%, rgba(255, 255, 255, .14) 45%, #2FC2A8 70%, rgba(255, 255, 255, .14) 85%, #FF5A45);
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+    }
+    .wcd-sheen {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      mix-blend-mode: screen;
+      animation: spinSlow 9s linear infinite;
+      background: conic-gradient(from 0deg, transparent 0 6%, rgba(255, 255, 255, .16) 10%, transparent 17%, transparent 45%, rgba(47, 194, 168, .24) 55%, transparent 62%, transparent 80%, rgba(255, 90, 69, .22) 88%, transparent 95%);
+    }
+    .wcd-label {
+      position: absolute;
+      inset: 33%;
+      border-radius: 50%;
+      animation: spinSlow 6s linear infinite;
+      background: conic-gradient(from 0deg, #FF5A45, #E8456B, #2FC2A8, #E8456B, #FF5A45);
+      box-shadow: 0 0 0 7px #0a0a0d, inset 0 0 0 2px rgba(255, 255, 255, .3), 0 0 54px rgba(232, 69, 107, .42);
+    }
+    .wcd-label::before {
+      content: "";
+      position: absolute;
+      inset: 15%;
+      border-radius: 50%;
+      border: 3px dotted rgba(255, 255, 255, .58);
+    }
+    .wcd-label::after {
+      content: "";
+      position: absolute;
+      inset: 43%;
+      border-radius: 50%;
+      background: #0a0a0d;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, .78);
+    }
+    @keyframes spinSlow { to { transform: rotate(360deg); } }
+
+    /* Unboxed foreground content straight on the backdrop */
+    .hero {
+      position: relative;
+      z-index: 2;
+      max-width: 500px;
+      display: grid;
+      justify-items: start;
+      gap: 20px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .brand img {
+      width: 52px;
+      height: 52px;
+      border-radius: 13px;
+      display: block;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, .55);
+      flex-shrink: 0;
+    }
+    .brand-name {
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -.03em;
+      white-space: nowrap;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(2.25rem, 4.4vw, 3.75rem);
+      line-height: 1.04;
+      font-weight: 800;
+      letter-spacing: -.035em;
+      text-wrap: balance;
+    }
+    h1 span {
+      background: var(--grad);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+    }
+    p {
+      margin: 0;
+      font-size: clamp(15px, 1.4vw, 17px);
+      line-height: 1.6;
+      color: rgba(242, 241, 236, .76);
+      max-width: 42ch;
+    }
+    .cta {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      min-height: 50px;
+      padding: 14px 30px;
+      border-radius: 999px;
+      background: var(--grad);
+      color: #fff;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -.01em;
+      text-decoration: none;
+      white-space: nowrap;
+      box-shadow: 0 14px 36px rgba(232, 69, 107, .35);
+      transition: transform .18s cubic-bezier(.16, 1, .3, 1), filter .18s ease;
+    }
+    .cta:hover { transform: translateY(-2px); filter: brightness(1.06); }
+    .cta:active { transform: translateY(0); }
+    .cta:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
+
+    /* Mobile & Tablet: unboxed foreground centered cleanly over softly blurred spinning vinyl */
+    @media (max-width: 859.98px) {
+      .stage {
+        grid-template-columns: 1fr;
+        align-content: center;
+        justify-items: center;
+        text-align: center;
+        padding: calc(env(safe-area-inset-top, 0px) + 28px) 24px calc(env(safe-area-inset-bottom, 0px) + 32px);
+      }
+      .cd-col {
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
+        display: grid;
+        place-items: center;
+      }
+      .wcd {
+        width: min(86vw, 440px);
+        filter: blur(5px);
+        opacity: .68;
+      }
+      .hero {
+        justify-items: center;
+        gap: 18px;
+      }
+      .brand img { width: 56px; height: 56px; }
+      .cta { width: min(100%, 280px); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .cd-ambient, .wcd-sheen, .wcd-label { animation: none; }
+      .cta { transition: none; }
     }
   </style>
 </head>
 <body>
-  <main class="card">
-    <div class="status"><span class="dot"></span>MP3 Audio Worker Online</div>
-    <h1>Vibe Hai Audio Server</h1>
-    <p>This server converts and streams MP3 audio for Vibe Hai. To listen and download songs, open the main website.</p>
-    <a class="btn" href="${MAIN_SITE}">Go to ${MAIN_SITE.replace(/^https?:\/\//, '')}</a>
+  <main class="stage">
+    <div class="cd-ambient" aria-hidden="true"></div>
+
+    <div class="cd-col" aria-hidden="true">
+      <div class="wcd">
+        <i class="wcd-sheen"></i>
+        <i class="wcd-label"></i>
+      </div>
+    </div>
+
+    <section class="hero">
+      <div class="brand">
+        <img src="/icon.svg" alt="Vibe Hai" width="52" height="52" />
+        <span class="brand-name">Vibe Hai</span>
+      </div>
+      <h1>Your music, <span>always in spin.</span></h1>
+      <p>Stream millions of tracks, build shared playlists, and download crisp MP3s straight to your device.</p>
+      <a class="cta" href="${MAIN_SITE}">
+        <span>Open Vibe Hai</span>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 12h14"/><path d="m13 5 7 7-7 7"/>
+        </svg>
+      </a>
+    </section>
   </main>
 </body>
 </html>`;
 
-// Root route returns 200 OK for UptimeRobot 24/7 monitoring and links visitors to the main app
+// App icon & root route (returns 200 OK for UptimeRobot 24/7 monitoring)
+app.get('/icon.svg', (_req, res) => { res.status(200).type('image/svg+xml').send(ICON_SVG); });
 app.get('/', (_req, res) => { res.status(200).type('html').send(LANDING_HTML); });
 app.head('/', (_req, res) => { res.status(200).end(); });
 
 app.get('/health', (_req, res) => {
-  res.status(200).json({ ok: true, service: 'vibe-hai-mp3-worker', uptime: Math.round(process.uptime()) });
+  res.status(200).json({ ok: true, service: 'vibe-hai-mp3-worker', pot: potReady, uptime: Math.round(process.uptime()) });
 });
 app.head('/health', (_req, res) => { res.status(200).end(); });
 
@@ -189,13 +472,10 @@ function buildFfmpegArgs(inputArg, q, title, artist, skipTags) {
   return args;
 }
 
-function streamYtdlpToMp3(target, q, title, artist, skipTags, useYoutubeSkip, req, res) {
+function streamYtdlpToMp3(target, q, title, artist, skipTags, extraArgs, useCookies, req, res) {
   return new Promise((resolve) => {
-    const args = ['-f', 'bestaudio/best', '--no-playlist', '--geo-bypass', '--force-ipv4', '-o', '-'];
-    if (useYoutubeSkip) {
-      args.push('--extractor-args', 'youtube:player_client=android_vr,ios;player_skip=webpage,configs');
-    }
-    if (cookiesPath && useYoutubeSkip) args.push('--cookies', cookiesPath);
+    const args = ['-f', 'bestaudio/best', '--no-playlist', '--geo-bypass', '--force-ipv4', '-o', '-', ...extraArgs];
+    if (cookiesPath && useCookies) args.push('--cookies', cookiesPath);
     args.push(target);
 
     const ytdlp = spawn('yt-dlp', args);
@@ -362,18 +642,37 @@ app.get('/mp3', async (req, res) => {
     return res.status(400).json({ error: 'Invalid video id' });
   }
 
-  console.log(`[worker] GET /mp3 id=${id} q=${q}k title="${title}"`);
+  const ytUrl = `https://www.youtube.com/watch?v=${id}`;
+  console.log(`[worker] GET /mp3 id=${id} q=${q}k pot=${potReady} title="${title}"`);
 
-  // 1. Try YouTube directly via yt-dlp (skipping webpage fetch to avoid 429)
-  const ytRes = await streamYtdlpToMp3(`https://www.youtube.com/watch?v=${id}`, q, title, artist, skipTags, true, req, res);
+  // 1a. Primary: YouTube android_vr/ios skipping webpage fetch (avoids HTTP 429)
+  const ytFastArgs = ['--extractor-args', 'youtube:player_client=android_vr,ios;player_skip=webpage,configs'];
+  if (potReady) ytFastArgs.push('--extractor-args', `youtubepot-bgutilhttp:base_url=${POT_URL}`);
+
+  let ytRes = await streamYtdlpToMp3(ytUrl, q, title, artist, skipTags, ytFastArgs, true, req, res);
   if (ytRes.ok) {
-    console.log(`[worker] Streamed YouTube id=${id} bytes=${ytRes.bytes}`);
+    console.log(`[worker] Streamed YouTube (fast) id=${id} bytes=${ytRes.bytes}`);
     return;
   }
   if (ytRes.streamed || res.headersSent) return;
-  console.warn(`[worker] YouTube yt-dlp failed for ${id}: ${ytRes.error}`);
+  console.warn(`[worker] YouTube fast path failed for ${id}: ${ytRes.error}`);
 
-  // 2. Fallback to JioSaavn studio audio match when Render IP is rate-limited / bot-gated by YouTube
+  // 1b. Primary retry with full bgutil PO Token clients (bypasses BotGuard 403 / PO-token gates)
+  if (potReady) {
+    const ytPotArgs = [
+      '--extractor-args', 'youtube:player_client=mweb,web_safari,tv',
+      '--extractor-args', `youtubepot-bgutilhttp:base_url=${POT_URL}`,
+    ];
+    ytRes = await streamYtdlpToMp3(ytUrl, q, title, artist, skipTags, ytPotArgs, true, req, res);
+    if (ytRes.ok) {
+      console.log(`[worker] Streamed YouTube (PO token) id=${id} bytes=${ytRes.bytes}`);
+      return;
+    }
+    if (ytRes.streamed || res.headersSent) return;
+    console.warn(`[worker] YouTube PO-token path failed for ${id}: ${ytRes.error}`);
+  }
+
+  // 2. Fallback to JioSaavn studio audio match when Render IP is rate-limited / blocked by YouTube
   if (title) {
     const saavnUrl = await findJioSaavnUrl(title, artist, q);
     if (saavnUrl) {
@@ -390,7 +689,7 @@ app.get('/mp3', async (req, res) => {
     // 3. Fallback to SoundCloud search via yt-dlp
     const { query } = cleanQuery(title, artist);
     console.log(`[worker] Trying SoundCloud fallback for "${query}"`);
-    const scRes = await streamYtdlpToMp3(`scsearch1:${query}`, q, title, artist, skipTags, false, req, res);
+    const scRes = await streamYtdlpToMp3(`scsearch1:${query}`, q, title, artist, skipTags, [], false, req, res);
     if (scRes.ok) {
       console.log(`[worker] Streamed SoundCloud id=${id} bytes=${scRes.bytes}`);
       return;
