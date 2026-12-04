@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import { SkelRows } from './Rows';
 import { useApp } from './AppProvider';
@@ -37,21 +38,24 @@ export function Dialog({ onClose, title, children, wide, small }: any) {
     const el = box.current; if (!el) return;
     const z = pageZoom();
     const vw = window.innerWidth / z, vh = window.innerHeight / z;
-    const w = el.offsetWidth, h = el.scrollHeight;
+    const w = el.offsetWidth, h = el.scrollHeight; // h = the height the content really needs
     const an = a.current && { l: a.current.l / z, t: a.current.t / z, r: a.current.r / z, b: a.current.b / z };
+    let next: { left: number; top: number; maxH: number; origin: string; up: boolean };
     if (!an) { // no button to hang from: drop from the top centre
       const top = Math.max(EDGE, Math.min(80, vh - h - EDGE));
-      return setPos({ left: Math.max(EDGE, (vw - w) / 2), top, maxH: vh - top - EDGE, origin: '50% 0', up: false });
+      next = { left: Math.max(EDGE, (vw - w) / 2), top, maxH: vh - top - EDGE, origin: '50% 0', up: false };
+    } else {
+      const below = vh - an.b - GAP - EDGE, above = an.t - GAP - EDGE;
+      let top: number, up = false;
+      if (h <= below) top = an.b + GAP;                                  // fits under the button
+      else if (h <= above) { top = an.t - GAP - h; up = true; }          // fits above the button
+      else top = Math.max(EDGE, Math.min(an.b + GAP, vh - h - EDGE));    // neither: slide up just enough to fit, no squeezing / scrolling
+      let left = an.l; if (left + w > vw - EDGE) left = an.r - w;        // line up with the right edge instead
+      left = Math.max(EDGE, Math.min(left, vw - w - EDGE));
+      const ox = Math.max(0, Math.min(w, (an.l + an.r) / 2 - left));
+      next = { left, top, maxH: Math.max(120, vh - top - EDGE), origin: `${ox}px ${up ? '100%' : '0'}`, up };
     }
-    const below = vh - an.b - GAP - EDGE, above = an.t - GAP - EDGE;
-    const up = h > below && above > below; // flip only when it helps
-    const room = Math.max(120, up ? above : below);
-    const hh = Math.min(h, room);
-    let left = an.l; if (left + w > vw - EDGE) left = an.r - w; // line up with the right edge instead
-    left = Math.max(EDGE, Math.min(left, vw - w - EDGE));
-    const top = up ? an.t - GAP - hh : an.b + GAP;
-    const ox = Math.max(0, Math.min(w, (an.l + an.r) / 2 - left));
-    setPos({ left, top, maxH: room, origin: `${ox}px ${up ? '100%' : '0'}`, up });
+    setPos((p) => p && p.left === next.left && p.top === next.top && p.maxH === next.maxH && p.up === next.up ? p : next);
   }, []);
 
   useLayoutEffect(() => { place(); }, [place]);
@@ -59,16 +63,22 @@ export function Dialog({ onClose, title, children, wide, small }: any) {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
     const scroll = (e: Event) => { const t = e.target as HTMLElement; if (box.current?.contains(t as Node) || t?.classList?.contains?.('lyr')) return; close(); };
     window.addEventListener('keydown', key); window.addEventListener('resize', place); window.addEventListener('scroll', scroll, true);
-    return () => { window.removeEventListener('keydown', key); window.removeEventListener('resize', place); window.removeEventListener('scroll', scroll, true); };
+    // content that grows or shrinks (a link box opening, a collaborator added) re-places the box every frame, so it moves smoothly with it
+    let ro: ResizeObserver | undefined, raf = 0;
+    if (box.current && typeof ResizeObserver !== 'undefined') { ro = new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(place); }); ro.observe(box.current); }
+    return () => { window.removeEventListener('keydown', key); window.removeEventListener('resize', place); window.removeEventListener('scroll', scroll, true); ro?.disconnect(); cancelAnimationFrame(raf); };
   }, [close, place]);
 
-  return (
+  if (typeof document === 'undefined') return null;
+  // Rendered in <body>: inside a page, an animated / scrolling ancestor would otherwise shift a fixed box away from its button.
+  return createPortal(
     <div className="scrim" onMouseDown={close}>
       <div ref={box} className={'dialog dd' + (wide ? ' wide' : '') + (small ? ' sm' : '') + (out ? ' out' : '') + (pos?.up ? ' up' : '')} role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()}
         style={pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxH, transformOrigin: pos.origin } : { left: 0, top: 0, visibility: 'hidden' }}>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

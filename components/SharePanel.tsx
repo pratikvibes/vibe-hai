@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useApp } from './AppProvider';
 import { Dialog } from './Views';
 import Icon from './Icon';
@@ -11,13 +11,21 @@ export default function SharePanel({ pl, onClose }: { pl: any; onClose: () => vo
   const { say, openList, loadLists, user } = useApp();
   const owner = pl.role === 'owner';
   const [name, setName] = useState(''); const [busy, setBusy] = useState(false);
-  const link = pl.is_public && pl.slug ? `${typeof window !== 'undefined' ? window.location.origin : ''}/p/${pl.slug}` : '';
+  const fresh = pl.is_public && pl.slug ? `${typeof window !== 'undefined' ? window.location.origin : ''}/p/${pl.slug}` : '';
+  const last = useRef(''); if (fresh) last.current = fresh;   // keep the link text while the box slides closed
+  const link = fresh || last.current;
   const refresh = async () => { await openList(pl.id); loadLists(); };
 
+  // Private <-> Public is shown at once (the switch slides, the link box opens / closes) and the server catches up behind it
+  const [pub, setPub] = useState(!!pl.is_public); const seq = useRef(0);
+  useEffect(() => { setPub(!!pl.is_public); }, [pl.is_public]);
   const setPublic = async (v: boolean) => {
-    if (v === !!pl.is_public) return;
-    const d = await api('/api/playlists/' + pl.id, 'PATCH', { is_public: v }); if (d.error) return say(d.error);
-    say(v ? 'Playlist is public' : 'Playlist is private'); refresh();
+    if (v === pub) return;
+    setPub(v); const mine = ++seq.current;
+    const d = await api('/api/playlists/' + pl.id, 'PATCH', { is_public: v });
+    if (d.error) { if (mine === seq.current) setPub(!v); return say(d.error); }
+    say(v ? 'Playlist is public' : 'Playlist is private');
+    if (mine === seq.current) refresh();
   };
   const copy = async () => { try { await navigator.clipboard.writeText(link); say('Link copied'); } catch { say('Could not copy. Select the link and copy it.'); } };
   const share = async () => { try { await (navigator as any).share({ title: pl.name, url: link }); } catch {} };
@@ -35,19 +43,27 @@ export default function SharePanel({ pl, onClose }: { pl: any; onClose: () => vo
     <Dialog onClose={onClose} title="Share playlist" wide>
       <h3 className="dlg-title">Share &ldquo;{pl.name}&rdquo;</h3>
       {owner && (
-        <div className="seg" role="group" aria-label="Who can see this playlist">
-          <button className={!pl.is_public ? 'on' : ''} aria-pressed={!pl.is_public} onClick={() => setPublic(false)}><Icon n="lock" size={16} />Private</button>
-          <button className={pl.is_public ? 'on' : ''} aria-pressed={!!pl.is_public} onClick={() => setPublic(true)}><Icon n="eye" size={16} />Public</button>
+        <div className={'seg sl' + (pub ? ' pub' : '')} role="group" aria-label="Who can see this playlist">
+          <i className="seg-ind" aria-hidden="true" />
+          <button className={!pub ? 'on' : ''} aria-pressed={!pub} onClick={() => setPublic(false)}><Icon n="lock" size={16} />Private</button>
+          <button className={pub ? 'on' : ''} aria-pressed={pub} onClick={() => setPublic(true)}><Icon n="eye" size={16} />Public</button>
         </div>
       )}
-      {owner && <p className="mute small sh-note">{pl.is_public ? 'Anyone with the link can open it, and it shows on your profile.' : 'Only you and your collaborators can see it.'}</p>}
-      {link && (
-        <div className="linkbox">
-          <input readOnly value={link} aria-label="Share link" onFocus={(e) => e.currentTarget.select()} />
-          <button className="btn solid sm" onClick={copy}>Copy</button>
-          {typeof navigator !== 'undefined' && (navigator as any).share && <button className="btn sm" onClick={share}>Share</button>}
+      {owner && (
+        <div className="sh-swap" aria-live="polite">
+          <p className={'mute small sh-note' + (!pub ? ' on' : '')}>Only you and your collaborators can see it.</p>
+          <p className={'mute small sh-note' + (pub ? ' on' : '')}>Anyone with the link can open it, and it shows on your profile.</p>
         </div>
       )}
+      <div className={'collapse' + (pub ? ' open' : '')} aria-hidden={!pub}>
+        <div>
+          <div className="linkbox">
+            <input readOnly value={link || 'Creating link...'} aria-label="Share link" tabIndex={pub ? 0 : -1} onFocus={(e) => e.currentTarget.select()} />
+            <button className="btn solid sm" onClick={copy} disabled={!link} tabIndex={pub ? 0 : -1}>Copy</button>
+            {typeof navigator !== 'undefined' && (navigator as any).share && <button className="btn sm" onClick={share} disabled={!link} tabIndex={pub ? 0 : -1}>Share</button>}
+          </div>
+        </div>
+      </div>
       <h4 className="sh-h">Collaborators</h4>
       <p className="mute small sh-note">Collaborators can add and remove songs. Only you can rename, delete or change who sees it.</p>
       <div className="plist">

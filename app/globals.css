@@ -1183,3 +1183,23 @@ body.is-sorting{-webkit-user-select:none;user-select:none}
 .act-skel .at-sk{display:grid;gap:8px}
 .act-skel .at-sk .sk{height:12px;margin:0}
 .act-skel .t-sk{width:22px;height:10px}
+
+/* ---------- share panel: smooth Private <-> Public ---------- */
+.seg.sl{position:relative;isolation:isolate}
+.seg.sl .seg-ind{position:absolute;z-index:-1;top:4px;bottom:4px;left:4px;width:calc((100% - 12px) / 2);border-radius:var(--r-pill);background:var(--text);
+  box-shadow:0 2px 10px rgba(0,0,0,.35);transition:transform .34s var(--ease)}
+.seg.sl.pub .seg-ind{transform:translateX(calc(100% + 4px))}
+.seg.sl button,.seg.sl button.on{background:none;transition:color .28s var(--ease)}
+.seg.sl button.on{color:var(--bg-0)}
+.seg.sl button svg{transition:transform .34s var(--ease)}
+.seg.sl button.on svg{transform:scale(1.08)}
+/* both notes sit in the same cell and cross-fade, so the panel does not jump */
+.sh-swap{display:grid}
+.sh-swap>.sh-note{grid-area:1/1;margin:0 0 12px;opacity:0;transform:translateY(-4px);transition:opacity .24s var(--ease),transform .3s var(--ease);pointer-events:none}
+.sh-swap>.sh-note.on{opacity:1;transform:none;pointer-events:auto}
+/* link box slides open / closed */
+.collapse{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows .34s var(--ease),opacity .24s var(--ease),visibility 0s .34s}
+.collapse.open{grid-template-rows:1fr;opacity:1;visibility:visible;transition:grid-template-rows .34s var(--ease),opacity .28s .06s var(--ease),visibility 0s}
+.collapse>div{min-height:0;overflow:hidden}
+.collapse .linkbox{margin:0 0 6px}
+@media (prefers-reduced-motion:reduce){.seg.sl .seg-ind,.collapse,.sh-swap>.sh-note{transition:none}}
