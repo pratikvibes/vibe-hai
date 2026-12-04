@@ -165,6 +165,10 @@ export async function fetchTrackMp3Blob(
     received = buf.byteLength;
   }
 
+  if (received < 4096) {
+    throw new Error('Audio stream was empty or incomplete. Please try again.');
+  }
+
   const rawArray = new Uint8Array(received);
   let pos = 0;
   for (const c of chunks) {
@@ -174,6 +178,11 @@ export async function fetchTrackMp3Blob(
 
   let mp3Bytes: ArrayBuffer;
   if (audioFormat === 'mp3') {
+    const isId3 = rawArray[0] === 0x49 && rawArray[1] === 0x44 && rawArray[2] === 0x33;
+    const isSync = rawArray[0] === 0xff && (rawArray[1] & 0xe0) === 0xe0;
+    if (!isId3 && !isSync) {
+      throw new Error('Server returned invalid MP3 data. Please retry.');
+    }
     mp3Bytes = rawArray.buffer;
     onProgress(98, 'fetching');
   } else {
@@ -192,6 +201,10 @@ export async function fetchTrackMp3Blob(
     } finally {
       try { await ctx.close(); } catch {}
     }
+  }
+
+  if (mp3Bytes.byteLength < 4096) {
+    throw new Error('Encoded MP3 audio was empty. Please try another song.');
   }
 
   const coverBytes = await coverPromise;

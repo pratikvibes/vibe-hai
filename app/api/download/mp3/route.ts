@@ -17,16 +17,101 @@ interface AudioCandidate {
 
 function safeName(title: string, artist: string, id: string) {
   const raw = artist ? `${artist} - ${title || id}` : title || id;
-  return raw
-    .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 120) || id;
+  return (
+    raw
+      .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 120) || id
+  );
 }
 
 function contentDisposition(filename: string) {
   const ascii = filename.replace(/[^\x20-\x7e]/g, '_');
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+}
+
+function normalizeWorkerUrl(raw?: string): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
+
+/**
+ * Read initial bytes from an upstream body and verify it is real audio (not empty, HTML, or JSON).
+ * Returns a new ReadableStream that yields the verified initial chunk followed by the rest of the stream.
+ */
+async function verifyAndWrapStream(
+  body: ReadableStream<Uint8Array>,
+  expected: 'mp3' | 'raw',
+  minBytes = 1024,
+): Promise<ReadableStream<Uint8Array> | null> {
+  const reader = body.getReader();
+  const initialChunks: Uint8Array[] = [];
+  let initialLen = 0;
+
+  try {
+    while (initialLen < minBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        initialChunks.push(value);
+        initialLen += value.byteLength;
+      }
+    }
+  } catch {
+    try { await reader.cancel(); } catch {}
+    return null;
+  }
+
+  if (initialLen < minBytes) {
+    try { await reader.cancel(); } catch {}
+    return null;
+  }
+
+  const head = new Uint8Array(initialLen);
+  let off = 0;
+  for (const c of initialChunks) {
+    head.set(c, off);
+    off += c.byteLength;
+  }
+
+  // Reject HTML / XML / JSON error payloads masquerading as 200 OK
+  if (head[0] === 0x3c /* '<' */ || head[0] === 0x7b /* '{' */) {
+    try { await reader.cancel(); } catch {}
+    return null;
+  }
+
+  if (expected === 'mp3') {
+    const isId3 = head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33; // 'ID3'
+    const isMpegSync = head[0] === 0xff && (head[1] & 0xe0) === 0xe0;
+    if (!isId3 && !isMpegSync) {
+      try { await reader.cancel(); } catch {}
+      return null;
+    }
+  }
+
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(head);
+    },
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          controller.close();
+          return;
+        }
+        if (value && value.byteLength > 0) controller.enqueue(value);
+      } catch (err) {
+        controller.error(err);
+      }
+    },
+    async cancel() {
+      try { await reader.cancel(); } catch {}
+    },
+  });
 }
 
 async function tryWorker(
@@ -35,13 +120,18 @@ async function tryWorker(
   title: string,
   artist: string,
   signal: AbortSignal,
-): Promise<Response | null> {
-  const base = process.env.MP3_WORKER_URL?.trim();
-  if (!base) return null;
+): Promise<{ stream: ReadableStream<Uint8Array>; len: string | null } | null> {
+  const base = normalizeWorkerUrl(process.env.MP3_WORKER_URL);
+  if (!base) {
+    console.log('[download] MP3_WORKER_URL not set; using direct fallback');
+    return null;
+  }
+
   try {
     const u = new URL('/mp3', base.endsWith('/') ? base : base + '/');
     u.searchParams.set('id', id);
     u.searchParams.set('q', q);
+    u.searchParams.set('tags', '0'); // client attaches ID3v2.3 + cover art cleanly
     if (title) u.searchParams.set('title', title);
     if (artist) u.searchParams.set('artist', artist);
 
@@ -49,14 +139,33 @@ async function tryWorker(
     const sec = process.env.MP3_WORKER_SECRET?.trim();
     if (sec) headers['Authorization'] = `Bearer ${sec}`;
 
+    console.log(`[download] Requesting worker ${u.origin}/mp3?id=${id}&q=${q}`);
     const r = await fetch(u.toString(), {
       headers,
       signal: AbortSignal.any([signal, AbortSignal.timeout(55000)]),
     });
-    if (!r.ok || !r.body) return null;
-    return r;
+
+    if (!r.ok || !r.body) {
+      const errText = await r.text().catch(() => '');
+      console.warn(`[download] Worker failed (${r.status}): ${errText.slice(0, 200)}`);
+      return null;
+    }
+
+    const ct = (r.headers.get('content-type') || '').toLowerCase();
+    if (ct.includes('text/html') || ct.includes('application/json')) {
+      console.warn(`[download] Worker returned unexpected content-type: ${ct}`);
+      return null;
+    }
+
+    const verified = await verifyAndWrapStream(r.body, 'mp3', 2048);
+    if (!verified) {
+      console.warn('[download] Worker stream was empty or not valid MP3 audio');
+      return null;
+    }
+
+    return { stream: verified, len: r.headers.get('content-length') };
   } catch (e) {
-    console.warn('[download] Worker unavailable, falling back to direct audio proxy:', (e as Error)?.message);
+    console.warn('[download] Worker unavailable, falling back:', (e as Error)?.message);
     return null;
   }
 }
@@ -209,7 +318,6 @@ async function candidatesFromInvidious(id: string): Promise<AudioCandidate[]> {
 function pickBestCandidates(list: AudioCandidate[], targetKbps: number): AudioCandidate[] {
   const targetBps = targetKbps * 1000;
   return [...list].sort((a, b) => {
-    // Prefer audio/mp4 (broadest Web Audio decode support in Safari/Chrome/iOS) then closest bitrate
     const aMp4 = a.mime.includes('mp4') ? 0 : 1;
     const bMp4 = b.mime.includes('mp4') ? 0 : 1;
     if (aMp4 !== bMp4) return aMp4 - bMp4;
@@ -234,7 +342,7 @@ export async function GET(req: Request) {
 
   const baseName = safeName(title, artist, id);
 
-  // 1. Primary path (Production/Vercel): External yt-dlp + ffmpeg worker
+  // 1. Primary path: External yt-dlp + ffmpeg worker (Render / Docker)
   const workerRes = await tryWorker(id, q, title, artist, req.signal);
   if (workerRes) {
     const outHeaders = new Headers({
@@ -244,9 +352,8 @@ export async function GET(req: Request) {
       'X-Download-Mode': 'worker',
       'Cache-Control': 'no-store',
     });
-    const len = workerRes.headers.get('content-length');
-    if (len) outHeaders.set('Content-Length', len);
-    return new Response(workerRes.body, { status: 200, headers: outHeaders });
+    if (workerRes.len) outHeaders.set('Content-Length', workerRes.len);
+    return new Response(workerRes.stream, { status: 200, headers: outHeaders });
   }
 
   // 2. Fallback path: Resolve direct audio stream & proxy bytes to browser for client-side MP3 encoding
@@ -262,8 +369,14 @@ export async function GET(req: Request) {
         signal: AbortSignal.any([req.signal, AbortSignal.timeout(45000)]),
       });
       if (!r.ok || !r.body) continue;
-      const mime = r.headers.get('content-type')?.split(';')[0].trim() || cand.mime || 'audio/mp4';
+
+      const mime = (r.headers.get('content-type')?.split(';')[0].trim() || cand.mime || 'audio/mp4').toLowerCase();
+      if (!mime.startsWith('audio/') && mime !== 'application/octet-stream') continue;
+
       const isMp3 = mime === 'audio/mpeg' || mime === 'audio/mp3';
+      const verified = await verifyAndWrapStream(r.body, isMp3 ? 'mp3' : 'raw', 2048);
+      if (!verified) continue;
+
       const outHeaders = new Headers({
         'Content-Type': mime,
         'Content-Disposition': contentDisposition(`${baseName}.${isMp3 ? 'mp3' : 'audio'}`),
@@ -274,14 +387,14 @@ export async function GET(req: Request) {
       });
       const len = r.headers.get('content-length');
       if (len) outHeaders.set('Content-Length', len);
-      return new Response(r.body, { status: 200, headers: outHeaders });
+      return new Response(verified, { status: 200, headers: outHeaders });
     } catch {}
   }
 
   return json(
     {
       error:
-        'Could not fetch audio for this song right now. Try another song, or configure MP3_WORKER_URL for reliable Vercel downloads.',
+        'Could not fetch playable audio for this song right now. Check MP3_WORKER_URL on Vercel or try another song.',
     },
     502,
   );
