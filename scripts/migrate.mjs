@@ -27,14 +27,19 @@ const stmts = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8')
   .map((s) => s.trim())
   .filter(Boolean);
 
-for (let attempt = 1; attempt <= 3; attempt++) {
+const maxAttempts = process.env.VERCEL ? 3 : 1;
+for (let attempt = 1; attempt <= maxAttempts; attempt++) {
   try {
     for (const s of stmts) await run(s);
     console.log(`Vibe Hai: database ready (${stmts.length} statements)`);
     process.exit(0);
   } catch (e) {
-    console.error(`Vibe Hai: database setup failed (attempt ${attempt}/3): ${e.message}`);
-    if (attempt === 3) process.exit(1);
+    console.error(`Vibe Hai: database setup failed (attempt ${attempt}/${maxAttempts}): ${e.message}`);
+    if (attempt === maxAttempts) {
+      if (process.env.VERCEL) process.exit(1);
+      console.warn('Vibe Hai: continuing build without remote database connection.');
+      process.exit(0);
+    }
     await new Promise((r) => setTimeout(r, 2500)); // Neon may be waking from idle
   }
 }

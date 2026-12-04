@@ -2,6 +2,7 @@
 import { useRef, useState } from 'react';
 import Icon from './Icon';
 import CdPlayer from './CdPlayer';
+import { DlIconBtn } from './DownloadCenter';
 import { SkelNowPlaying } from './Skeletons';
 import { fmt } from '@/lib/types';
 
@@ -84,6 +85,7 @@ export default function Player(p: any) {
               <button className={'ib heart' + (liked ? ' on' : '')} onClick={p.onLike} aria-label={liked ? 'Remove from Liked' : 'Add to Liked'} aria-pressed={liked}>
                 <Icon n={liked ? 'check' : 'plus'} size={18} />
               </button>
+              <DlIconBtn track={track} state={p.dlState || null} onClick={p.onDownload} size={18} />
             </>
           ) : p.loading ? (
             <SkelNowPlaying />
@@ -148,6 +150,12 @@ export default function Player(p: any) {
           <Controls {...p} />
           <div className="sheet-foot">
             <button className="sf" onClick={p.onLyrics}><Icon n="lyrics" size={22} />Lyrics</button>
+            {track && (
+              <button type="button" className={'sf' + (p.dlState?.status === 'done' ? ' done' : '')} onClick={p.onDownload}>
+                <Icon n={p.dlState?.status === 'done' ? 'check' : 'mp3'} size={22} />
+                {p.dlState && (p.dlState.status === 'fetching' || p.dlState.status === 'encoding') ? `${p.dlState.progress}%` : 'MP3'}
+              </button>
+            )}
             <button className="sf" onClick={p.onQueue}><Icon n="queue" size={22} />Queue</button>
           </div>
         </div>

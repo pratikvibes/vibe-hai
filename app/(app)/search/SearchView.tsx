@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Icon from '@/components/Icon';
+import { DlIconBtn } from '@/components/DownloadCenter';
 import { useApp, useTitle } from '@/components/AppProvider';
 import { CATS, Empty, Row, SkelRows, THead } from '@/components/Rows';
 import { api, fmt, type T } from '@/lib/types';
@@ -12,7 +13,7 @@ type Recent = { k: 't'; t: T } | { k: 'q'; q: string };
 export default function SearchView() {
   const sp = useSearchParams(); const router = useRouter();
   const text = (sp.get('q') || '').trim();
-  const { q, setQ, playNow, online, mob, openMenu } = useApp();
+  const { q, setQ, playNow, online, mob, openMenu, openDownload, dlState } = useApp();
   const [results, setResults] = useState<T[]>([]); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [retry, setRetry] = useState(0);
   const [recents, setRecents] = useState<Recent[]>([]);
   const [mode, setMode] = useState<'songs' | 'people'>('songs');
@@ -112,7 +113,10 @@ export default function SearchView() {
           <div className="tr-card" onContextMenu={(e) => openMenu(top, 0, 'search', e)}>
             <img src={top.thumb} alt="" width={112} height={112} />
             <div className="tr-t"><b>{top.title}</b><span>{top.artist}{top.duration ? ` \u00b7 ${fmt(top.duration)}` : ''}</span></div>
-            <button className="playbig" onClick={() => playNow([top], 0, label)} aria-label={`Play ${top.title}`}><Icon n="play" solid size={26} /></button>
+            <div className="tr-act">
+              <DlIconBtn track={top} state={dlState ? dlState(top.id) : null} onClick={() => openDownload(top)} size={20} className="ib lg dlbtn" />
+              <button className="playbig" onClick={() => playNow([top], 0, label)} aria-label={`Play ${top.title}`}><Icon n="play" solid size={26} /></button>
+            </div>
           </div>
         </section>
       )}

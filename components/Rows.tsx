@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useRef } from 'react';
 import Icon from './Icon';
 import Logo from './Logo';
+import { DlIconBtn } from './DownloadCenter';
 import { useApp } from './AppProvider';
 import { ago, fmt, type T } from '@/lib/types';
 import type { Sortable } from './useSortable';
@@ -29,13 +30,13 @@ export { SkelRows, SkelHero } from './Skeletons';
 
 export function THead({ dated = false }: { dated?: boolean }) {
   return (
-    <div className={'thead' + (dated ? ' dated' : '')}><span>#</span><span>Title</span>{dated && <span>Date added</span>}<span /><span className="dcol"><Icon n="clock" size={16} /></span><span /></div>
+    <div className={'thead' + (dated ? ' dated' : '')}><span>#</span><span>Title</span>{dated && <span>Date added</span>}<span /><span /><span className="dcol"><Icon n="clock" size={16} /></span><span /></div>
   );
 }
 
 /** One song row. `onPlay` decides what a click does (search / liked / playlist). */
 export function Row({ t, i, ctx, onPlay, dated = false, sort }: { t: T; i: number; ctx: 'search' | 'queue' | 'liked' | 'list'; onPlay: () => void; dated?: boolean; sort?: Sortable }) {
-  const { track, playing, liked, like, setMenu, openMenu } = useApp();
+  const { track, playing, liked, like, setMenu, openMenu, openDownload, dlState } = useApp();
   const isCur = track?.id === t.id;
   const lk = liked(t.id);
   const timer = useRef<any>(null), long = useRef(false);
@@ -60,6 +61,7 @@ export function Row({ t, i, ctx, onPlay, dated = false, sort }: { t: T; i: numbe
       </div>
       {dated && <span className="added">{ago(t.added)}</span>}
       <button className={'ib lk' + (lk ? ' on' : '')} onClick={() => like(t)} aria-label={lk ? 'Remove from Liked Songs' : 'Add to Liked Songs'} aria-pressed={lk}><Icon n={lk ? 'check' : 'plus'} size={18} /></button>
+      <DlIconBtn track={t} state={dlState ? dlState(t.id) : null} onClick={(e) => { e.stopPropagation(); openDownload(t); }} size={17} className="ib dlbtn rowdl" />
       <span className="dur">{t.duration ? fmt(t.duration) : ''}</span>
       <button className="ib mo" onClick={() => setMenu({ t, i, ctx })} aria-label="Song options"><Icon n="more" size={18} /></button>
     </div>

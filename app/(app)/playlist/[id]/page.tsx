@@ -16,7 +16,7 @@ import { api, total, MAX_LIST, type T } from '@/lib/types';
 export default function PlaylistPage() {
   const id = +(useParams().id as string);
   const router = useRouter();
-  const { playNow, setShuffle, setDel, editList, loadLists, openList, setOpen, say, mob } = useApp();
+  const { playNow, setShuffle, setDel, editList, loadLists, openList, setOpen, say, mob, openPlaylistDownload } = useApp();
   const { pl, missing, loading } = usePlaylist(id);
   const [share, setShare] = useState(false); const [menu, setMenu] = useState(false); const [adding, setAdding] = useState(false);
   useTitle(pl ? `${pl.name} · Vibe Hai` : 'Playlist · Vibe Hai');
@@ -61,6 +61,7 @@ export default function PlaylistPage() {
       <div className="action-row">
         <button className="playbig" disabled={!n} onClick={() => playNow(pl.tracks, 0, pl.name, true)} aria-label="Play all"><Icon n="play" solid size={26} /></button>
         <button className="ib lg" disabled={!n} onClick={() => { setShuffle(true); playNow(pl.tracks, Math.floor(Math.random() * n), pl.name, true); }} aria-label="Shuffle play"><Icon n="shuffle" size={26} /></button>
+        <button className="ib lg dl-pl-btn" disabled={!n} onClick={() => openPlaylistDownload(pl.name, pl.tracks)} aria-label="Download playlist as MP3" title="Download playlist (MP3 / ZIP)"><Icon n="mp3" size={24} /></button>
         {role !== 'viewer' && <button className="ib lg" onClick={() => setMenu(true)} aria-label="Playlist options" aria-haspopup="menu"><Icon n="more" size={26} /></button>}
         {role === 'viewer' && <button className={'btn sm' + (pl.saved ? '' : ' solid')} onClick={toggleSave} aria-pressed={!!pl.saved}><Icon n={pl.saved ? 'check' : 'plus'} size={16} />{pl.saved ? 'Saved' : 'Save to library'}</button>}
       </div>
@@ -77,6 +78,7 @@ export default function PlaylistPage() {
         <Dialog onClose={() => setMenu(false)} title="Playlist options" small>
           <div className="dlg-list pro" role="menu">
             {canAdd && <button role="menuitem" onClick={() => { setMenu(false); add(); }}><Icon n="plus" size={17} />Add songs</button>}
+            <button role="menuitem" disabled={!n} onClick={() => { setMenu(false); openPlaylistDownload(pl.name, pl.tracks); }}><Icon n="zip" size={17} />Download playlist (MP3)</button>
             {role === 'owner' && <button role="menuitem" onClick={() => { setMenu(false); editList(pl); }}><Icon n="edit" size={17} />Name &amp; details</button>}
             <button role="menuitem" onClick={() => { setMenu(false); setShare(true); }}><Icon n={pl.is_public ? 'eye' : 'lock'} size={17} />{role === 'owner' ? 'Share & visibility' : 'Collaborators'}<small>{pl.is_public ? 'Public' : 'Private'}</small></button>
             {role === 'owner' && <><i className="dd-sep" /><button role="menuitem" className="danger" onClick={() => { setMenu(false); setDel(pl); }}><Icon n="trash" size={17} />Delete playlist</button></>}

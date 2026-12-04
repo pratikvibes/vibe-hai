@@ -11,6 +11,7 @@ import { Dialog, Editor } from './Views';
 import Bell from './Bell';
 import NativeBridge from './NativeBridge';
 import CtxMenu from './CtxMenu';
+import { DownloadOverlays } from './DownloadCenter';
 import { useApp } from './AppProvider';
 import { countOf } from './Rows';
 import { coverStyle, coverUrl, coverInitial } from '@/lib/cover';
@@ -69,6 +70,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     pick, setPick, edit, setEdit, del, setDel, lm, setLm, menu, setMenu, more, setMore, lyr, offset, setOffset, toast, vol, setVol, searchEl,
     panel, setPanel, ctxName, mob, autoBusy, online, sheet, stage, liked, go_tab, loadLists, playNow, go, addQ, addNext, move, removeQ, clearQ,
     next, prev, toggle, like, openList, addToList, logout, mute, seekTo, openNow, closeSheet, onPanel, full, newList, editList, say,
+    dlMgr, openDownload, openPlaylistDownload, dlState,
   } = A;
 
   // search box + drop-down (state only; the results page is /search)
@@ -274,6 +276,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         onSeek={(f: number) => dur && seekTo(f * dur)} onSeekBy={(s: number) => seekTo(Math.max(0, Math.min(dur, cur + s)))}
         onVol={setVol} onMute={mute} onPanel={onPanel} onOpenNow={openNow} onFull={full}
         onLyrics={() => go_tab('Lyrics')} onQueue={() => go_tab('Queue')}
+        dlState={track ? dlState(track.id) : null} onDownload={() => track && openDownload(track)}
         onMore={() => track && setMenu({ t: track, i: idx, ctx: 'search' })} onCtx={(e: any) => track && openMenu(track, idx, 'search', e)}
       />
 
@@ -299,7 +302,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       {A.big && !mob && track && (
         <div style={{ display: 'contents' }} onContextMenu={(e) => openMenu(track, idx, 'search', e)}>
-        <NowFull track={track} playing={playing} cur={cur} dur={dur} lyr={lyr} offset={offset} onClose={A.closeBig} onLyricSeek={seekTo} onSeek={seekTo} onToggle={toggle} onPrev={prev} onNext={() => next()} />
+        <NowFull track={track} playing={playing} cur={cur} dur={dur} lyr={lyr} offset={offset} onClose={A.closeBig} onLyricSeek={seekTo} onSeek={seekTo} onToggle={toggle} onPrev={prev} onNext={() => next()} dlState={dlState(track.id)} onDownload={() => openDownload(track)} />
         </div>
       )}
 
@@ -316,6 +319,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <button onClick={() => { addQ(menu.t); setMenu(null); }}><Icon n="queue" size={18} />Add to queue</button>
             <button onClick={() => { setPick(menu.t); setMenu(null); }}><Icon n="plus" size={18} />Add to playlist</button>
             <button onClick={() => { like(menu.t); setMenu(null); }}><Icon n={liked(menu.t.id) ? 'check' : 'heart'} size={18} />{liked(menu.t.id) ? 'Remove from Liked Songs' : 'Add to Liked Songs'}</button>
+            <button onClick={() => { openDownload(menu.t); setMenu(null); }}><Icon n="mp3" size={18} />Download MP3</button>
             {menu.ctx === 'queue' && <>
               {menu.i > 0 && <button onClick={() => { move(menu.i, menu.i - 1); setMenu(null); }}><Icon n="up" size={18} />Move up</button>}
               {menu.i < queue.length - 1 && <button onClick={() => { move(menu.i, menu.i + 1); setMenu(null); }}><Icon n="down" size={18} />Move down</button>}
@@ -336,6 +340,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <button onClick={() => { addQ(menu.t); setMenu(null); }}><Icon n="queue" size={18} />Add to queue</button>
             <button onClick={() => { setPick(menu.t); setMenu(null); }}><Icon n="plus" size={18} />Add to playlist</button>
             <button onClick={() => { like(menu.t); setMenu(null); }}><Icon n={liked(menu.t.id) ? 'check' : 'heart'} size={18} />{liked(menu.t.id) ? 'Remove from Liked Songs' : 'Add to Liked Songs'}</button>
+            <button onClick={() => { openDownload(menu.t); setMenu(null); }}><Icon n="mp3" size={18} />Download MP3</button>
             {menu.ctx === 'queue' && <>
               {menu.i > 0 && <button onClick={() => { move(menu.i, menu.i - 1); setMenu(null); }}><Icon n="up" size={18} />Move up</button>}
               {menu.i < queue.length - 1 && <button onClick={() => { move(menu.i, menu.i + 1); setMenu(null); }}><Icon n="down" size={18} />Move down</button>}
@@ -365,6 +370,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   <button role="menuitem" onClick={() => { close(); router.push(liked ? '/liked' : '/playlist/' + p.id); }}><Icon n="library" size={18} />Open</button>
                   <button role="menuitem" onClick={() => play()}><Icon n="play" solid size={18} />Play</button>
                   <button role="menuitem" onClick={() => play(true)}><Icon n="shuffle" size={18} />Shuffle play</button>
+                  <button role="menuitem" onClick={async () => { close(); const tracks: T[] = liked ? likes : ((await api('/api/playlists/' + p.id)).tracks || []); openPlaylistDownload(liked ? 'Liked Songs' : p.name, tracks); }}><Icon n="zip" size={18} />Download playlist (MP3)</button>
                   {!liked && p.role === 'owner' && <button role="menuitem" onClick={() => { close(); A.editList(p); }}><Icon n="edit" size={18} />Name &amp; details</button>}
                   {!liked && p.role === 'owner' && <button role="menuitem" className="danger" onClick={() => { close(); setDel(p); }}><Icon n="trash" size={18} />Delete playlist</button>}
                   {!liked && p.role === 'saved' && <button role="menuitem" className="danger" onClick={async () => { close(); const d = await api(`/api/playlists/${p.id}/save`, 'DELETE'); if (d.error) return say(d.error); say('Removed from your library'); loadLists(); }}><Icon n="trash" size={18} />Remove from library</button>}
@@ -419,6 +425,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       )}
       {edit && <Editor init={edit} close={() => setEdit(null)} saved={() => { setEdit(null); loadLists(); if (open) openList(open.id); }} />}
       {toast && <div className="toast" role="status" key={toast}>{toast}{A.toastAct && <button type="button" className="toast-act" onClick={A.toastAct.fn}>{A.toastAct.label}</button>}</div>}
+      <DownloadOverlays mgr={dlMgr} />
       <NavBar pathname={pathname} />
     </div>
   );

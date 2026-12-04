@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import ShellSkeleton from './Skeletons';
+import { useDownloadManager } from './DownloadCenter';
 import { createKeepAlive } from '@/lib/keepalive';
 import { T, Lyr, api } from '@/lib/types';
 
@@ -136,6 +137,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
     setToast(m); setToastAct(a || null); clearTimeout(toastT.current);
     toastT.current = setTimeout(() => { setToast(''); setToastAct(null); }, a ? 6000 : 2400);
   }, []);
+  const dlMgr = useDownloadManager(say);
   const liked = (id: string) => likes.some((l) => l.id === id);
   const go_tab = (k: string) => { router.push(PATH[k] ?? '/'); setMore(false); };
 
@@ -526,6 +528,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
     lyr, offset, setOffset, toast, toastAct, reduceMotion, setReduceMotion, vol, setVol, searchEl, panel, setPanel, ctxName, mob, autoplay, setAutoplay, autoBusy,
     big, closeBig, qLoaded, likesReady, listsReady, online, sheet, stage, say, liked, go_tab, loadLists, playNow, go, addQ, addNext, move, removeQ, clearQ, next, prev,
     toggle, like, openList, addToList, logout, mute, focusSearch, openFromLib, seekTo, openNow, closeSheet, onPanel, full, newList, editList,
+    dlMgr, openDownload: dlMgr.openDownload, openPlaylistDownload: dlMgr.openPlaylistDownload, dlState: dlMgr.dlState,
   };
   return (
     <AppCtx.Provider value={value}>

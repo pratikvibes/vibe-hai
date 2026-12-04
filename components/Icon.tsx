@@ -50,6 +50,8 @@ const P: Record<string, ReactNode> = {
   data: <><ellipse cx="12" cy="6" rx="7" ry="2.8" /><path d="M5 6v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6M5 12v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-6" /></>,
   info: <><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5M12 8h.01" /></>,
   download: <><rect x="6.5" y="2.5" width="11" height="19" rx="2.6" /><path d="M12 7.5v6M9.3 11l2.7 2.7 2.7-2.7" /><path d="M10.5 18h3" /></>,
+  mp3: <><path d="M12 3.5v10.5m0 0l-4-4m4 4l4-4" /><path d="M4.5 15.5v3A2.5 2.5 0 007 21h10a2.5 2.5 0 002.5-2.5v-3" /></>,
+  zip: <><rect x="4" y="4" width="16" height="16" rx="2.5" /><path d="M9 4v2.5M9 9.5V11M9 14v1.5M9 18v2" /><path d="M14.5 10.5v5.5m0 0l-2-2m2 2l2-2" /></>,
   phone: <><rect x="7" y="3" width="10" height="18" rx="2.4" /><path d="M11 18h2" /></>,
   image: <><rect x="4" y="5" width="16" height="14" rx="1.5" /><circle cx="9" cy="10" r="1.6" /><path d="M5 17l5-4.5 3.5 3L16 13l4 4" /></>,
 };

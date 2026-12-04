@@ -6,7 +6,7 @@ import { SkelHero, SkelRows } from '@/components/Skeletons';
 import { total } from '@/lib/types';
 
 export default function Liked() {
-  const { likes, playNow, setShuffle, likesReady } = useApp();
+  const { likes, playNow, setShuffle, likesReady, openPlaylistDownload } = useApp();
   useTitle('Liked Songs · Vibe Hai');
   if (!likesReady) return <><SkelHero /><SkelRows n={8} label="Loading liked songs" /></>;
   return (
@@ -18,6 +18,7 @@ export default function Liked() {
       <div className="action-row">
         <button className="playbig" disabled={!likes.length} onClick={() => playNow(likes, 0, 'Liked Songs', true)} aria-label="Play all"><Icon n="play" solid size={26} /></button>
         <button className="ib lg" disabled={!likes.length} onClick={() => { setShuffle(true); playNow(likes, Math.floor(Math.random() * likes.length), 'Liked Songs', true); }} aria-label="Shuffle play"><Icon n="shuffle" size={26} /></button>
+        <button className="ib lg dl-pl-btn" disabled={!likes.length} onClick={() => openPlaylistDownload('Liked Songs', likes)} aria-label="Download Liked Songs as MP3" title="Download Liked Songs (MP3 / ZIP)"><Icon n="mp3" size={24} /></button>
       </div>
       {!likes.length && <Empty title="No likes yet" body="Tap + on any song and it will wait for you here." href="/search" action="Search" />}
       {likes.length > 0 && <><THead dated />{likes.map((t: any, i: number) => <Row key={t.id} t={t} i={i} ctx="liked" dated onPlay={() => playNow(likes, i, 'Liked Songs', true)} />)}</>}
