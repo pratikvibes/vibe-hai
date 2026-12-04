@@ -13,7 +13,7 @@ import CtxMenu from './CtxMenu';
 import { useApp } from './AppProvider';
 import { countOf } from './Rows';
 import { coverStyle, coverUrl, coverInitial } from '@/lib/cover';
-import { T, api, total, totalSecs, MAX_LIST } from '@/lib/types';
+import { T, api, MAX_LIST } from '@/lib/types';
 
 const NAV = [
   { k: 'Home', label: 'Home', icon: 'home', href: '/' },
@@ -234,7 +234,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <Link className={'lib-i' + (pathname === '/liked' ? ' on' : '')} href="/liked" title="Liked Songs" aria-current={pathname === '/liked' ? 'page' : undefined}
               onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setLmenu({ p: 'liked', x: e.clientX, y: e.clientY }); }}>
               <span className="cv liked"><Icon n="heart" solid size={20} /></span>
-              <div><b>Liked Songs</b><span>Playlist &middot; {countOf(likes.length)}{likes.length ? ` \u00b7 ${total(likes)}` : ''}</span></div>
+              <div><b>Liked Songs</b><span>Playlist &middot; {countOf(likes.length)}</span></div>
             </Link>
           )}
           {!libLoading && libF !== 'liked' && libLists.map((p: any) => {
@@ -243,7 +243,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               <Link key={p.id} href={'/playlist/' + p.id} prefetch={false} title={p.name} className={'lib-i' + (on ? ' on' : '')} aria-current={on ? 'page' : undefined}
                 onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setLmenu({ p, x: e.clientX, y: e.clientY }); }}>
                 <span className={'cv' + (coverUrl(p) ? '' : ' gen')} style={coverStyle(p)}>{!coverUrl(p) && <i className="ini">{coverInitial(p)}</i>}</span>
-                <div><b>{p.name}</b><span>{p.role === 'collab' ? 'Collab' : p.role === 'saved' ? 'Saved' : 'Playlist'} &middot; {countOf(p.count)}{p.secs ? ` \u00b7 ${totalSecs(p.secs)}` : ''}</span></div>
+                <div><b>{p.name}</b><span>{p.role === 'collab' ? 'Collab' : p.role === 'saved' ? 'Saved' : 'Playlist'} &middot; {countOf(p.count)}</span></div>
                 {playing && ctxName === p.name && <span className="eq" aria-label="Playing"><i /><i /><i /></span>}
               </Link>
             );
