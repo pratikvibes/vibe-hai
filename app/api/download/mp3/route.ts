@@ -1,5 +1,5 @@
 import { getUserId, json, unauth } from '@/lib/auth';
-import { findJioSaavnAudio } from '@/lib/jiosaavn';
+import { findWideAudioFallback } from '@/lib/audioSources';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -128,6 +128,9 @@ async function tryWorker(
     return null;
   }
 
+  const workerCtl = new AbortController();
+  const headerTimer = setTimeout(() => workerCtl.abort(), 24000);
+
   try {
     const u = new URL('/mp3', base.endsWith('/') ? base : base + '/');
     u.searchParams.set('id', id);
@@ -143,22 +146,25 @@ async function tryWorker(
     console.log(`[download] Requesting worker ${u.origin}/mp3?id=${id}&q=${q}`);
     const r = await fetch(u.toString(), {
       headers,
-      signal: AbortSignal.any([signal, AbortSignal.timeout(55000)]),
+      signal: AbortSignal.any([signal, workerCtl.signal]),
     });
 
     if (!r.ok || !r.body) {
       const errText = await r.text().catch(() => '');
       console.warn(`[download] Worker failed (${r.status}): ${errText.slice(0, 200)}`);
+      clearTimeout(headerTimer);
       return null;
     }
 
     const ct = (r.headers.get('content-type') || '').toLowerCase();
     if (ct.includes('text/html') || ct.includes('application/json')) {
       console.warn(`[download] Worker returned unexpected content-type: ${ct}`);
+      clearTimeout(headerTimer);
       return null;
     }
 
     const verified = await verifyAndWrapStream(r.body, 'mp3', 2048);
+    clearTimeout(headerTimer);
     if (!verified) {
       console.warn('[download] Worker stream was empty or not valid MP3 audio');
       return null;
@@ -166,6 +172,7 @@ async function tryWorker(
 
     return { stream: verified, len: r.headers.get('content-length') };
   } catch (e) {
+    clearTimeout(headerTimer);
     console.warn('[download] Worker unavailable, falling back:', (e as Error)?.message);
     return null;
   }
@@ -202,11 +209,11 @@ async function candidatesFromInnerTube(id: string): Promise<AudioCandidate[]> {
   ];
 
   const out: AudioCandidate[] = [];
-  for (const c of clients) {
+  for (const c of clients.slice(0, 2)) {
     try {
       const r = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
         method: 'POST',
-        signal: AbortSignal.timeout(6500),
+        signal: AbortSignal.timeout(4000),
         headers: {
           'Content-Type': 'application/json',
           'User-Agent': c.userAgent,
@@ -261,7 +268,7 @@ async function candidatesFromPiped(id: string): Promise<AudioCandidate[]> {
     PIPED_MIRRORS.map(async (base) => {
       try {
         const r = await fetch(`${base}/streams/${id}`, {
-          signal: AbortSignal.timeout(5500),
+          signal: AbortSignal.timeout(4000),
           headers: { 'User-Agent': UA_WEB, Accept: 'application/json' },
         });
         if (!r.ok) return [];
@@ -294,7 +301,7 @@ async function candidatesFromInvidious(id: string): Promise<AudioCandidate[]> {
     INVIDIOUS_MIRRORS.map(async (base) => {
       try {
         const r = await fetch(`${base}/api/v1/videos/${id}`, {
-          signal: AbortSignal.timeout(5500),
+          signal: AbortSignal.timeout(4000),
           headers: { 'User-Agent': UA_WEB, Accept: 'application/json' },
         });
         if (!r.ok) return [];
@@ -358,21 +365,30 @@ export async function GET(req: Request) {
   }
 
   // 2. Fallback path: Resolve direct audio stream & proxy bytes to browser for client-side MP3 encoding
-  const tryCandidates = async (list: AudioCandidate[]) => {
+  const tryCandidates = async (list: AudioCandidate[], source = 'youtube') => {
     const ranked = pickBestCandidates(list, Number(q));
     for (const cand of ranked.slice(0, 6)) {
+      const candCtl = new AbortController();
+      const candTimer = setTimeout(() => candCtl.abort(), 12000);
       try {
         const r = await fetch(cand.url, {
           headers: cand.headers || { 'User-Agent': UA_WEB },
-          signal: AbortSignal.any([req.signal, AbortSignal.timeout(45000)]),
+          signal: AbortSignal.any([req.signal, candCtl.signal]),
         });
-        if (!r.ok || !r.body) continue;
+        if (!r.ok || !r.body) {
+          clearTimeout(candTimer);
+          continue;
+        }
 
         const mime = (r.headers.get('content-type')?.split(';')[0].trim() || cand.mime || 'audio/mp4').toLowerCase();
-        if (!mime.startsWith('audio/') && mime !== 'application/octet-stream') continue;
+        if (!mime.startsWith('audio/') && mime !== 'application/octet-stream') {
+          clearTimeout(candTimer);
+          continue;
+        }
 
         const isMp3 = mime === 'audio/mpeg' || mime === 'audio/mp3';
         const verified = await verifyAndWrapStream(r.body, isMp3 ? 'mp3' : 'raw', 2048);
+        clearTimeout(candTimer);
         if (!verified) continue;
 
         const outHeaders = new Headers({
@@ -380,43 +396,50 @@ export async function GET(req: Request) {
           'Content-Disposition': contentDisposition(`${baseName}.${isMp3 ? 'mp3' : 'audio'}`),
           'X-Audio-Format': isMp3 ? 'mp3' : 'raw',
           'X-Audio-Mime': mime,
+          'X-Audio-Source': source,
           'X-Download-Mode': 'fallback',
           'Cache-Control': 'no-store',
         });
         const len = r.headers.get('content-length');
         if (len) outHeaders.set('Content-Length', len);
         return new Response(verified, { status: 200, headers: outHeaders });
-      } catch {}
+      } catch {
+        clearTimeout(candTimer);
+      }
     }
     return null;
   };
 
   const ytCandidates = await candidatesFromInnerTube(id);
-  const ytResp = ytCandidates.length ? await tryCandidates(ytCandidates) : null;
+  const ytResp = ytCandidates.length ? await tryCandidates(ytCandidates, 'youtube-innertube') : null;
   if (ytResp) return ytResp;
 
-  const pipedCandidates = await candidatesFromPiped(id);
-  const pipedResp = pipedCandidates.length ? await tryCandidates(pipedCandidates) : null;
-  if (pipedResp) return pipedResp;
-
-  const invCandidates = await candidatesFromInvidious(id);
-  const invResp = invCandidates.length ? await tryCandidates(invCandidates) : null;
-  if (invResp) return invResp;
+  const [pipedCandidates, invCandidates] = await Promise.all([
+    candidatesFromPiped(id),
+    candidatesFromInvidious(id),
+  ]);
+  const mirrorResp = pipedCandidates.length
+    ? await tryCandidates(pipedCandidates, 'piped')
+    : invCandidates.length
+    ? await tryCandidates(invCandidates, 'invidious')
+    : null;
+  if (mirrorResp) return mirrorResp;
 
   if (title) {
-    const saavn = await findJioSaavnAudio(title, artist, Number(q));
-    if (saavn) {
-      const saavnResp = await tryCandidates([
-        { url: saavn.url, mime: 'audio/mp4', bitrate: saavn.bitrate, headers: { 'User-Agent': UA_WEB } },
-      ]);
-      if (saavnResp) return saavnResp;
+    const wide = await findWideAudioFallback(title, artist, Number(q));
+    if (wide) {
+      const wideResp = await tryCandidates(
+        [{ url: wide.url, mime: wide.mime, bitrate: wide.bitrate, headers: { 'User-Agent': UA_WEB } }],
+        wide.source,
+      );
+      if (wideResp) return wideResp;
     }
   }
 
   return json(
     {
       error:
-        'Could not fetch playable audio for this song right now. Check MP3_WORKER_URL on Vercel or try another song.',
+        'Could not fetch playable audio for this song right now. Try another song or check MP3_WORKER_URL.',
     },
     502,
   );

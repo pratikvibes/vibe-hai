@@ -2,6 +2,7 @@ import { Mp3Encoder } from '@breezystack/lamejs';
 import { ID3Writer } from 'browser-id3-writer';
 import JSZip from 'jszip';
 import type { T } from './types';
+import { BackgroundPlayer, isNative } from './native';
 
 export type Bitrate = 128 | 192 | 320;
 
@@ -126,14 +127,28 @@ export async function fetchTrackMp3Blob(
   track: T,
   bitrate: Bitrate,
   embedTags: boolean,
-  onProgress: (pct: number, stage: 'fetching' | 'encoding') => void,
+  onProgress: (pct: number, stage: 'resolving' | 'fetching' | 'encoding') => void,
   signal: AbortSignal,
 ): Promise<{ blob: Blob; filename: string; mode: 'worker' | 'fallback' }> {
-  onProgress(2, 'fetching');
+  onProgress(4, 'resolving');
   const url = `/api/download/mp3?id=${encodeURIComponent(track.id)}&q=${bitrate}&title=${encodeURIComponent(track.title || '')}&artist=${encodeURIComponent(track.artist || '')}`;
   const coverPromise = embedTags ? fetchCoverBytes(track.id, signal) : Promise.resolve(null);
 
-  const res = await fetch(url, { signal });
+  const resolveStart = Date.now();
+  const resolveTimer = setInterval(() => {
+    if (signal.aborted) return;
+    const elapsed = Date.now() - resolveStart;
+    const pct = Math.min(24, 4 + Math.round((1 - Math.exp(-elapsed / 5500)) * 20));
+    onProgress(pct, 'resolving');
+  }, 350);
+
+  let res: Response;
+  try {
+    res = await fetch(url, { signal });
+  } finally {
+    clearInterval(resolveTimer);
+  }
+
   if (!res.ok) {
     const errBody = await res.json().catch(() => null);
     throw new Error(errBody?.error || 'Download failed');
@@ -141,8 +156,10 @@ export async function fetchTrackMp3Blob(
 
   const audioFormat = res.headers.get('X-Audio-Format') || 'raw';
   const mode = (res.headers.get('X-Download-Mode') === 'worker' ? 'worker' : 'fallback') as 'worker' | 'fallback';
-  const total = Number(res.headers.get('content-length')) || estimateBytes(track.duration, bitrate);
+  const contentLen = Number(res.headers.get('content-length')) || 0;
+  const estTotal = estimateBytes(track.duration, bitrate);
 
+  onProgress(25, 'fetching');
   const reader = res.body?.getReader();
   const chunks: Uint8Array[] = [];
   let received = 0;
@@ -154,15 +171,17 @@ export async function fetchTrackMp3Blob(
       if (value) {
         chunks.push(value);
         received += value.byteLength;
-        const rawPct = Math.min(99, Math.round((received / Math.max(total, received, 1)) * 100));
-        const mapped = audioFormat === 'mp3' ? rawPct : Math.round(rawPct * 0.55);
-        onProgress(Math.max(4, mapped), 'fetching');
+        const denom = contentLen > 0 ? Math.max(contentLen, received) : Math.max(estTotal, Math.round(received * 1.14), 1);
+        const frac = Math.min(1, received / denom);
+        const mapped = audioFormat === 'mp3' ? 25 + Math.round(frac * 70) : 25 + Math.round(frac * 33);
+        onProgress(Math.min(95, Math.max(26, mapped)), 'fetching');
       }
     }
   } else {
     const buf = new Uint8Array(await res.arrayBuffer());
     chunks.push(buf);
     received = buf.byteLength;
+    onProgress(audioFormat === 'mp3' ? 95 : 58, 'fetching');
   }
 
   if (received < 4096) {
@@ -184,21 +203,34 @@ export async function fetchTrackMp3Blob(
       throw new Error('Server returned invalid MP3 data. Please retry.');
     }
     mp3Bytes = rawArray.buffer;
-    onProgress(98, 'fetching');
+    onProgress(97, 'fetching');
   } else {
-    onProgress(58, 'encoding');
+    onProgress(59, 'encoding');
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new AudioCtx();
+    const decodeStart = Date.now();
+    const decodeTimer = setInterval(() => {
+      if (signal.aborted) return;
+      const elapsed = Date.now() - decodeStart;
+      onProgress(Math.min(64, 59 + Math.round((1 - Math.exp(-elapsed / 1200)) * 5)), 'encoding');
+    }, 220);
     try {
-      const decoded = await ctx.decodeAudioData(rawArray.buffer.slice(0));
+      let decoded: AudioBuffer;
+      try {
+        decoded = await ctx.decodeAudioData(rawArray.buffer.slice(0));
+      } finally {
+        clearInterval(decodeTimer);
+      }
+      onProgress(64, 'encoding');
       const encoded = await encodeAudioBufferToMp3(
         decoded,
         bitrate,
-        (encPct) => onProgress(58 + Math.round(encPct * 0.4), 'encoding'),
+        (encPct) => onProgress(64 + Math.round(encPct * 0.34), 'encoding'),
         signal,
       );
       mp3Bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer;
     } finally {
+      clearInterval(decodeTimer);
       try { await ctx.close(); } catch {}
     }
   }
@@ -215,7 +247,7 @@ export async function fetchTrackMp3Blob(
     new Uint8Array(mp3Bytes, 0, 3)[2] === 0x33;
 
   const blob = embedTags && !hasId3 ? attachId3Tags(mp3Bytes, track, coverBytes) : new Blob([mp3Bytes], { type: 'audio/mpeg' });
-  onProgress(100, audioFormat === 'mp3' ? 'fetching' : 'encoding');
+  onProgress(99, audioFormat === 'mp3' ? 'fetching' : 'encoding');
   return { blob, filename: `${safeFileName(track)}.mp3`, mode };
 }
 
@@ -238,7 +270,55 @@ export async function buildZipBlob(
   });
 }
 
-export function triggerBrowserSave(blob: Blob, filename: string): void {
+function blobSliceToBase64(slice: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = typeof reader.result === 'string' ? reader.result : '';
+      const comma = res.indexOf(',');
+      resolve(comma >= 0 ? res.slice(comma + 1) : res);
+    };
+    reader.onerror = () => reject(reader.error || new Error('Failed to read audio chunk'));
+    reader.readAsDataURL(slice);
+  });
+}
+
+export async function triggerBrowserSave(
+  blob: Blob,
+  filename: string,
+  onProgress?: (pct: number) => void,
+): Promise<string | null> {
+  if (isNative()) {
+    const mimeType = filename.toLowerCase().endsWith('.zip') ? 'application/zip' : 'audio/mpeg';
+    let saveId = '';
+    try {
+      onProgress?.(5);
+      const started = await BackgroundPlayer.saveBegin({ filename, mimeType });
+      saveId = started.id;
+      const CHUNK = 256 * 1024;
+      const total = Math.max(blob.size, 1);
+      for (let offset = 0; offset < blob.size; offset += CHUNK) {
+        const end = Math.min(offset + CHUNK, blob.size);
+        const b64 = await blobSliceToBase64(blob.slice(offset, end));
+        await BackgroundPlayer.saveChunk({ id: saveId, data: b64 });
+        onProgress?.(Math.min(98, Math.max(10, Math.round((end / total) * 95))));
+      }
+      const fin = await BackgroundPlayer.saveEnd({ id: saveId });
+      onProgress?.(100);
+      return fin.path || `Downloads/Vibe Hai/${filename}`;
+    } catch (err: any) {
+      if (saveId) {
+        await BackgroundPlayer.saveAbort({ id: saveId }).catch(() => {});
+      }
+      const msg = String(err?.message || err || '');
+      if (err?.code === 'UNIMPLEMENTED' || /not implemented/i.test(msg)) {
+        throw new Error('Rebuild your Android APK (run apply-android.mjs) to save MP3s directly to Downloads.');
+      }
+      throw new Error(msg || 'Could not save file on Android');
+    }
+  }
+
+  onProgress?.(100);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -250,4 +330,5 @@ export function triggerBrowserSave(blob: Blob, filename: string): void {
     a.remove();
     URL.revokeObjectURL(url);
   }, 15000);
+  return null;
 }

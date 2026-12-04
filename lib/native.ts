@@ -10,6 +10,10 @@ export interface BackgroundPlayerPlugin {
   requestBattery(): Promise<void>;
   openNotificationSettings(): Promise<void>;
   openBatterySettings(): Promise<void>;
+  saveBegin(o: { filename: string; mimeType?: string }): Promise<{ id: string; path: string }>;
+  saveChunk(o: { id: string; data: string }): Promise<void>;
+  saveEnd(o: { id: string }): Promise<{ ok: boolean; path: string }>;
+  saveAbort(o: { id: string }): Promise<void>;
   addListener(ev: 'action', cb: (e: { action: 'play' | 'pause' | 'next' | 'prev' | 'seek'; position?: number }) => void): Promise<PluginListenerHandle>;
 }
 

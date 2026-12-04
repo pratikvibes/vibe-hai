@@ -14,7 +14,7 @@ import {
 } from '@/lib/mp3';
 import { api, fmt, type T } from '@/lib/types';
 
-export type DlStatus = 'queued' | 'fetching' | 'encoding' | 'done' | 'error' | 'canceled';
+export type DlStatus = 'queued' | 'resolving' | 'fetching' | 'encoding' | 'saving' | 'done' | 'error' | 'canceled';
 
 export interface DlTask {
   key: string;
@@ -98,7 +98,9 @@ export function useDownloadManager(say: (msg: string) => void) {
       setEmbedTags(tags);
 
       const existing = tasksRef.current.find(
-        (t) => t.track.id === track.id && (t.status === 'fetching' || t.status === 'encoding' || t.status === 'queued'),
+        (t) =>
+          t.track.id === track.id &&
+          (t.status === 'resolving' || t.status === 'fetching' || t.status === 'encoding' || t.status === 'saving' || t.status === 'queued'),
       );
       if (existing) {
         setDrawerOpen(true);
@@ -111,7 +113,7 @@ export function useDownloadManager(say: (msg: string) => void) {
       aborts.current.set(key, ctl);
 
       setTasks((prev) => [
-        { key, track, bitrate: kbps, embedTags: tags, status: 'fetching', progress: 2 },
+        { key, track, bitrate: kbps, embedTags: tags, status: 'resolving', progress: 4 },
         ...prev.slice(0, 29),
       ]);
 
@@ -123,9 +125,11 @@ export function useDownloadManager(say: (msg: string) => void) {
           (pct, stage) => updateTask(key, { status: stage, progress: pct }),
           ctl.signal,
         );
-        triggerBrowserSave(blob, filename);
+        const savedPath = await triggerBrowserSave(blob, filename, (pct) =>
+          updateTask(key, { status: 'saving', progress: pct }),
+        );
         updateTask(key, { status: 'done', progress: 100 });
-        say(`Saved ${track.title} (${kbps}k MP3)`);
+        say(savedPath ? `Saved ${track.title} to Downloads/Vibe Hai` : `Saved ${track.title} (${kbps}k MP3)`);
       } catch (e: any) {
         if (e?.name === 'AbortError') {
           updateTask(key, { status: 'canceled' });
@@ -170,7 +174,7 @@ export function useDownloadManager(say: (msg: string) => void) {
 
         setTasks((prev) => {
           const rest = prev.filter((x) => !(x.track.id === tr.id && x.key.startsWith(`batch:${batchId}:`)));
-          return [{ key, track: tr, bitrate: kbps, embedTags: tags, status: 'fetching' as const, progress: 2 }, ...rest].slice(
+          return [{ key, track: tr, bitrate: kbps, embedTags: tags, status: 'resolving' as const, progress: 4 }, ...rest].slice(
             0,
             60,
           );
@@ -193,8 +197,10 @@ export function useDownloadManager(say: (msg: string) => void) {
           if (mode === 'zip') {
             batchCtrl.current.files.push({ name: filename, blob });
           } else {
-            triggerBrowserSave(blob, filename);
-            await new Promise((r) => setTimeout(r, 380));
+            await triggerBrowserSave(blob, filename, (pct) =>
+              updateTask(key, { status: 'saving', progress: pct }),
+            );
+            await new Promise((r) => setTimeout(r, 200));
           }
           done++;
           updateTask(key, { status: 'done', progress: 100 });
@@ -223,8 +229,14 @@ export function useDownloadManager(say: (msg: string) => void) {
           setBatch((b) => (b && b.id === batchId ? { ...b, zipProgress: zp } : b));
         });
         const cleanListName = safeFileName({ id: 'playlist', title: name || 'Vibe Hai Playlist', artist: '' });
-        triggerBrowserSave(zipBlob, `${cleanListName}.zip`);
-        say(`Saved ${cleanListName}.zip (${batchCtrl.current.files.length} MP3s)`);
+        const savedZip = await triggerBrowserSave(zipBlob, `${cleanListName}.zip`, (zp) => {
+          setBatch((b) => (b && b.id === batchId ? { ...b, zipProgress: Math.max(90, zp) } : b));
+        });
+        say(
+          savedZip
+            ? `Saved ${cleanListName}.zip to Downloads/Vibe Hai`
+            : `Saved ${cleanListName}.zip (${batchCtrl.current.files.length} MP3s)`,
+        );
       } else if (mode === 'direct' && done > 0) {
         say(`Saved ${done} MP3 ${done === 1 ? 'song' : 'songs'}`);
       } else if (done === 0) {
@@ -319,7 +331,11 @@ export function useDownloadManager(say: (msg: string) => void) {
   );
 
   const clearCompleted = useCallback(() => {
-    setTasks((prev) => prev.filter((t) => t.status === 'fetching' || t.status === 'encoding' || t.status === 'queued'));
+    setTasks((prev) =>
+      prev.filter(
+        (t) => t.status === 'resolving' || t.status === 'fetching' || t.status === 'encoding' || t.status === 'saving' || t.status === 'queued',
+      ),
+    );
     setBatch((b) => (b && (b.status === 'running' || b.status === 'paused' || b.status === 'zipping') ? b : null));
   }, []);
 
@@ -341,7 +357,13 @@ export function useDownloadManager(say: (msg: string) => void) {
   const dlState = useCallback(
     (trackId: string): { status: DlStatus; progress: number } | null => {
       const active = tasks.find(
-        (t) => t.track.id === trackId && (t.status === 'fetching' || t.status === 'encoding' || t.status === 'queued'),
+        (t) =>
+          t.track.id === trackId &&
+          (t.status === 'resolving' ||
+            t.status === 'fetching' ||
+            t.status === 'encoding' ||
+            t.status === 'saving' ||
+            t.status === 'queued'),
       );
       if (active) return { status: active.status, progress: active.progress };
       const recent = tasks.find((t) => t.track.id === trackId && t.status === 'done');
@@ -395,7 +417,13 @@ export function DlIconBtn({
   className?: string;
   label?: string;
 }) {
-  const active = state && (state.status === 'fetching' || state.status === 'encoding' || state.status === 'queued');
+  const active =
+    state &&
+    (state.status === 'resolving' ||
+      state.status === 'fetching' ||
+      state.status === 'encoding' ||
+      state.status === 'saving' ||
+      state.status === 'queued');
   const done = state?.status === 'done';
   const r = 9;
   const circ = 2 * Math.PI * r;
@@ -487,7 +515,12 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
   if (typeof document === 'undefined') return null;
 
   const activeTasks = tasks.filter(
-    (t) => t.status === 'fetching' || t.status === 'encoding' || t.status === 'queued',
+    (t) =>
+      t.status === 'resolving' ||
+      t.status === 'fetching' ||
+      t.status === 'encoding' ||
+      t.status === 'saving' ||
+      t.status === 'queued',
   );
   const hasVisibleQueue = tasks.length > 0 || !!batch;
   const batchRunning = batch && (batch.status === 'running' || batch.status === 'paused' || batch.status === 'zipping');
@@ -512,7 +545,7 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
             <div className="dl-grab" aria-hidden="true" />
             <header className="dl-head">
               <img src={songPrompt.thumb} alt="" width={56} height={56} />
-              <div className="dl-meta">
+              <div className="dl-song-meta">
                 <span className="dl-kicker">MP3 Audio Only</span>
                 <h3>{songPrompt.title}</h3>
                 <p>
@@ -590,7 +623,7 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
           >
             <div className="dl-grab" aria-hidden="true" />
             <header className="dl-head simple">
-              <div className="dl-meta">
+              <div className="dl-song-meta">
                 <span className="dl-kicker">Playlist MP3 Download</span>
                 <h3>{listPrompt.name}</h3>
                 <p>
@@ -782,7 +815,12 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
                 <p className="mute pad">Tap the MP3 icon on any song or playlist to save it offline.</p>
               )}
               {tasks.map((t) => {
-                const busy = t.status === 'fetching' || t.status === 'encoding' || t.status === 'queued';
+                const busy =
+                  t.status === 'resolving' ||
+                  t.status === 'fetching' ||
+                  t.status === 'encoding' ||
+                  t.status === 'saving' ||
+                  t.status === 'queued';
                 return (
                   <div key={t.key} className="dl-item">
                     <img src={t.track.thumb} alt="" width={40} height={40} />
@@ -790,10 +828,14 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
                       <b>{t.track.title}</b>
                       <span>
                         {t.bitrate}k MP3 ·{' '}
-                        {t.status === 'fetching'
+                        {t.status === 'resolving'
+                          ? `Finding audio ${t.progress}%`
+                          : t.status === 'fetching'
                           ? `Downloading ${t.progress}%`
                           : t.status === 'encoding'
                           ? `Converting to MP3 ${t.progress}%`
+                          : t.status === 'saving'
+                          ? `Saving to device ${t.progress}%`
                           : t.status === 'done'
                           ? 'Saved'
                           : t.status === 'canceled'

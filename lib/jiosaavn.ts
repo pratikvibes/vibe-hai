@@ -85,7 +85,7 @@ export function decryptDesEcb(b64: string, keyStr = '38346591'): string {
 const NOISE_WORDS = /\b(official|music|video|audio|lyrical|lyrics|full\s*song|song|4k|hd|uhd|mv|hd\s*video|remix|lofi|slowed|reverb)\b/gi;
 const LABEL_NAMES = /^(yrf|t-series|sony music india|zee music company|tips official|saregama|speed records|eros now|vevo|shemaroo)$/i;
 
-export function cleanSearchQuery(title: string, artist: string): { coreTitle: string; query: string } {
+export function cleanSearchQuery(title: string, artist: string): { coreTitle: string; query: string; cleanArtist: string } {
   const stripped = title
     .replace(/\([^)]*\)|\[[^\]]*\]|【[^】]*】/g, ' ')
     .replace(/[|•·–—]+/g, ' | ');
@@ -98,15 +98,63 @@ export function cleanSearchQuery(title: string, artist: string): { coreTitle: st
   const extra = parts[1] && parts[1].length <= 36 ? parts[1] : '';
   const cleanArtist = artist && !LABEL_NAMES.test(artist.trim()) ? artist.replace(/\s*-\s*Topic$/i, '').trim() : '';
   const query = [coreTitle, extra || cleanArtist].filter(Boolean).join(' ').trim();
-  return { coreTitle, query: query || title };
+  return { coreTitle, query: query || title, cleanArtist };
 }
 
-function words(s: string): string[] {
+export function extractWords(s: string): string[] {
   return s
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .split(/\s+/)
     .filter((w) => w.length >= 2);
+}
+
+async function queryJioSaavn(
+  searchTerm: string,
+  title: string,
+  coreTitle: string,
+  cleanArtist: string,
+  wantRemix: boolean,
+): Promise<string | null> {
+  const searchUrl = `https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&ctx=web6dot0&n=8&q=${encodeURIComponent(searchTerm)}`;
+  const sr = await fetch(searchUrl, {
+    signal: AbortSignal.timeout(4500),
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+  });
+  if (!sr.ok) return null;
+  const sj: any = await sr.json();
+  const list: any[] = Array.isArray(sj?.results) ? sj.results : [];
+  if (!list.length) return null;
+
+  const titleWords = extractWords(coreTitle);
+  const titleLower = title.toLowerCase();
+
+  let best: any = null;
+  let bestScore = -1;
+  for (const item of list) {
+    const dur = Number(item?.more_info?.duration || item?.duration || 0);
+    if (dur > 0 && dur < 45) continue;
+
+    const candTitle = String(item?.song || '');
+    const candAll = `${candTitle} ${item?.album || ''} ${item?.primary_artists || ''} ${item?.singers || ''}`.toLowerCase();
+    if (!wantRemix && /\b(nightcore|karaoke|instrumental|8d|ringtone|lofi|cover)\b/i.test(candTitle)) continue;
+
+    const candTitleWords = new Set(extractWords(candTitle));
+    const matched = titleWords.filter((w) => candTitleWords.has(w) || candAll.includes(w)).length;
+    const ratio = titleWords.length ? matched / titleWords.length : 0;
+    if (ratio < 0.65) continue;
+
+    let bonus = 0;
+    if (cleanArtist && extractWords(cleanArtist).some((w) => candAll.includes(w))) bonus += 0.35;
+    if (item?.album && titleLower.includes(String(item.album).toLowerCase())) bonus += 0.25;
+
+    const score = ratio + bonus;
+    if (score > bestScore) {
+      bestScore = score;
+      best = item;
+    }
+  }
+  return best?.id ? String(best.id) : null;
 }
 
 export async function findJioSaavnAudio(
@@ -115,57 +163,21 @@ export async function findJioSaavnAudio(
   targetKbps = 192,
 ): Promise<{ url: string; bitrate: number } | null> {
   if (!title.trim()) return null;
-  const { coreTitle, query } = cleanSearchQuery(title, artist);
+  const { coreTitle, query, cleanArtist } = cleanSearchQuery(title, artist);
   if (!query) return null;
 
+  const wantRemix = /remix|lofi|slowed|unplugged|reprise|nightcore|instrumental|cover/i.test(`${title} ${artist}`);
+
   try {
-    const searchUrl = `https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&ctx=web6dot0&n=6&q=${encodeURIComponent(query)}`;
-    const sr = await fetch(searchUrl, {
-      signal: AbortSignal.timeout(5500),
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-    });
-    if (!sr.ok) return null;
-    const sj: any = await sr.json();
-    const list: any[] = Array.isArray(sj?.results) ? sj.results : [];
-    if (!list.length) return null;
-
-    const titleWords = words(coreTitle);
-    const fullLower = `${title} ${artist}`.toLowerCase();
-    const wantRemix = /remix|lofi|slowed|unplugged|reprise|nightcore|instrumental|cover/i.test(fullLower);
-
-    let best: any = null;
-    let bestScore = -1;
-    for (const item of list) {
-      const candTitle = String(item?.song || '');
-      const candAll = `${candTitle} ${item?.album || ''} ${item?.primary_artists || ''} ${item?.singers || ''}`.toLowerCase();
-      if (!wantRemix && /\b(nightcore|karaoke|instrumental|8d|ringtone|lofi|cover)\b/i.test(candTitle)) continue;
-
-      const candTitleWords = new Set(words(candTitle));
-      const matched = titleWords.filter((w) => candTitleWords.has(w) || candAll.includes(w)).length;
-      const ratio = titleWords.length ? matched / titleWords.length : 0;
-      if (ratio < 0.65) continue;
-
-      // Also check artist or album overlap when an artist is known and isn't a record label
-      const cleanArtist = artist && !LABEL_NAMES.test(artist.trim()) ? artist.replace(/\s*-\s*Topic$/i, '').trim() : '';
-      let bonus = 0;
-      if (cleanArtist) {
-        const aWords = words(cleanArtist);
-        if (aWords.some((w) => candAll.includes(w))) bonus += 0.35;
-      }
-      if (title.toLowerCase().includes(String(item?.album || '___').toLowerCase())) bonus += 0.25;
-
-      const score = ratio + bonus;
-      if (score > bestScore) {
-        bestScore = score;
-        best = item;
-      }
+    let songId = await queryJioSaavn(query, title, coreTitle, cleanArtist, wantRemix);
+    if (!songId && coreTitle && coreTitle.toLowerCase() !== query.toLowerCase()) {
+      songId = await queryJioSaavn(coreTitle, title, coreTitle, cleanArtist, wantRemix);
     }
-
-    if (!best?.id) return null;
+    if (!songId) return null;
 
     const dr = await fetch(
-      `https://www.jiosaavn.com/api.php?__call=song.getDetails&_format=json&_marker=0&ctx=web6dot0&pids=${encodeURIComponent(best.id)}`,
-      { signal: AbortSignal.timeout(5500), headers: { 'User-Agent': 'Mozilla/5.0' } },
+      `https://www.jiosaavn.com/api.php?__call=song.getDetails&_format=json&_marker=0&ctx=web6dot0&pids=${encodeURIComponent(songId)}`,
+      { signal: AbortSignal.timeout(4500), headers: { 'User-Agent': 'Mozilla/5.0' } },
     );
     if (!dr.ok) return null;
     const dj: any = await dr.json();
@@ -179,7 +191,7 @@ export async function findJioSaavnAudio(
     const candidates = [baseUrl.replace(/_\d+\./, suffix), baseUrl.replace(/_\d+\./, '_320.'), baseUrl];
     for (const u of candidates) {
       try {
-        const hr = await fetch(u, { method: 'HEAD', signal: AbortSignal.timeout(3500) });
+        const hr = await fetch(u, { method: 'HEAD', signal: AbortSignal.timeout(3000) });
         if (hr.ok) return { url: u, bitrate: targetKbps * 1000 };
       } catch {}
     }
