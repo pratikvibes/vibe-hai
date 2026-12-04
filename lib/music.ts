@@ -1,3 +1,4 @@
+import type { Ext } from './lyricsDeep';
 import { kugouSearch, simpMusic, lrcmux, youtubeCaptions, alignLines, captionShift, plainRows, fillTimes, estimateLines, matchedEnough } from './lyricsDeep';
 import YouTube from 'youtube-sr';
 export type Track = { id: string; title: string; artist: string; thumb: string; duration: number };
@@ -223,7 +224,6 @@ const CREDIT = /^\s*(作词|作曲|编曲|制作人|混音|母带|监制|词|曲
 const noCredits = (ls: Line[]) => ls.filter((l) => !CREDIT.test(l.s));
 const unent = (t: string) => t.replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(+n)).replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
 
-type Ext = { source: 'netease' | 'qq' | 'kugou'; name: string; artists: string; duration: number; lrc: () => Promise<string | null> };
 
 async function neteaseSearch(q: string): Promise<Ext[]> {
   const H = { Referer: 'https://music.163.com/' };

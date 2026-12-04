@@ -983,3 +983,11 @@ html:has(.auth2){zoom:1}                        /* the 0.9 zoom above made every
   .cards.snap .card>span{font-size:12px}
 }
 @media (min-width:1680px){.cards.snap{grid-template-columns:repeat(auto-fill,minmax(148px,1fr))}}
+
+/* Playlist header: colour taken from the playlist picture (Spotify style). No picture -> the site gradient, softly blurred. */
+.pl-top{position:relative;isolation:isolate;margin:0 calc(-1*clamp(16px,2.4vw,32px));padding:0 clamp(16px,2.4vw,32px) 18px;border-radius:0 0 var(--r-md,12px) var(--r-md,12px)}
+.pl-top .hero{margin-inline:0;padding-inline:0;background:none}
+.pl-top::before{content:"";position:absolute;inset:-60px 0 0;z-index:-1;pointer-events:none}
+.pl-top.tinted::before{background:linear-gradient(180deg,rgba(var(--hc),.9) 0%,rgba(var(--hc),.55) 45%,rgba(var(--hc),.14) 82%,transparent 100%)}
+.pl-top.plain::before{background:var(--grad);opacity:.38;filter:blur(26px);transform:scale(1.06);-webkit-mask-image:linear-gradient(180deg,#000 35%,transparent 100%);mask-image:linear-gradient(180deg,#000 35%,transparent 100%)}
+@media (max-width:1023.98px){.pl-top{margin-inline:-16px;padding-inline:16px}}

@@ -6,6 +6,7 @@ import { useApp, useTitle } from '@/components/AppProvider';
 import { Cover, Empty, OwnerRow, Row, SkelHero, SkelRows, THead, countOf } from '@/components/Rows';
 import { AddSongs } from '@/components/Views';
 import { usePlaylist } from '@/components/usePlaylist';
+import { useDominant } from '@/components/useDominant';
 import { api, total, MAX_LIST, type T } from '@/lib/types';
 
 export default function PlaylistPage() {
@@ -14,6 +15,7 @@ export default function PlaylistPage() {
   const { playNow, setShuffle, setLm, editList, loadLists, openList, say, mob } = useApp();
   const { pl, missing, loading } = usePlaylist(id);
   useTitle(pl ? `${pl.name} · Vibe Hai` : 'Playlist · Vibe Hai');
+  const hue = useDominant(pl ? pl.cover || pl.tracks[0]?.thumb : null); // header colour from the playlist picture
 
   if (loading) return <><SkelHero /><SkelRows n={8} label="Loading playlist" /></>;
   if (missing || !pl) {
@@ -29,6 +31,7 @@ export default function PlaylistPage() {
   return (
     <>
       <Link className="back" href="/library"><Icon n="left" size={18} />Your Library</Link>
+      <div className={'pl-top' + (hue ? ' tinted' : hue === null ? ' plain' : '')} style={hue ? ({ ['--hc' as any]: hue } as any) : undefined}>
       <div className="hero">
         <Cover p={{ cover }} size={64} big />
         <div className="hero-t">
@@ -45,6 +48,7 @@ export default function PlaylistPage() {
       <div className="pills">
         <button className="pill" onClick={add}><Icon n="plus" size={16} />Add</button>
         <button className="pill" onClick={() => editList(pl)}><Icon n="edit" size={16} />Name &amp; details</button>
+      </div>
       </div>
       {n > 0 && <><THead dated />{pl.tracks.map((t: T, i: number) => <Row key={t.row} t={t} i={i} ctx="list" dated onPlay={() => playNow(pl.tracks, i, pl.name, true)} />)}</>}
       {!n && <p className="mute pad">{mob ? 'This playlist is empty. Tap Add to find songs.' : 'This playlist is empty. Search below to add songs.'}</p>}
