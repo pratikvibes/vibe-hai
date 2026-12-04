@@ -8,10 +8,6 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
     <main className="auth2">
       <aside className="auth2-brand wall">
         <LyricWall />
-        <div className="wall-foot">
-          <p className="auth2-tag">Your music. Your queue. Your vibe.</p>
-          <p className="auth2-copy">&copy; Vibe Hai 2026</p>
-        </div>
       </aside>
       <section className="auth2-form">
         <div className="auth2-wrap">
