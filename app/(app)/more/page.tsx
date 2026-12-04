@@ -8,6 +8,7 @@ const ROWS = [
   { href: '/import', label: 'Import from Spotify', icon: 'import' },
   { href: '/settings', label: 'Settings', icon: 'gear' },
   { href: '/shortcuts', label: 'Keyboard shortcuts', icon: 'keys' },
+  { href: '/download', label: 'Get the app', icon: 'download' },
   { href: '/info/about', label: 'About', icon: 'info' },
 ];
 

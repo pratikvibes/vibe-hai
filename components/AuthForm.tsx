@@ -150,6 +150,7 @@ export default function AuthForm({ mode }: { mode: Mode }) {
       <p className="auth2-alt">
         {login ? <>New here? <Link href={'/signup' + nextQ}>Create an account</Link></> : <>Already have an account? <Link href={'/login' + nextQ}>Log in</Link></>}
       </p>
+      <Link className="getapp" href="/download"><Icon n="phone" size={22} /><div><b>Get the Android app</b><small>Download Vibe Hai for your phone</small></div><span className="go"><Icon n="right" size={18} /></span></Link>
       <p className="auth2-links"><Link href="/about">About</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></p>
     </div>
   );

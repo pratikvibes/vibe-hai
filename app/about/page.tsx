@@ -6,7 +6,7 @@ export default function Page() {
     <main className="sys legal">
       <h1>About</h1>
       <p>Vibe Hai is a solo music player: search any song as you type, a queue that follows your taste, synced lyrics, playlists and your own Wrapped. Songs play through the YouTube player.</p>
-      <div className="sys-actions"><Link className="btn" href="/login">Back to log in</Link></div>
+      <div className="sys-actions"><Link className="btn" href="/login">Back to log in</Link><Link className="btn solid" href="/download">Get the app</Link></div>
     </main>
   );
 }

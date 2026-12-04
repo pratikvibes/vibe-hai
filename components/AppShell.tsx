@@ -374,6 +374,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <div className="dlg-list">
             {NAV.filter((n) => !TABBAR.includes(n.k) && n.k !== 'Lyrics').map((n) => <button key={n.k} onClick={() => go_tab(n.k)}><Icon n={n.icon} size={18} />{n.label}</button>)}
             <button onClick={() => { setMore(false); router.push('/shortcuts'); }}><Icon n="keys" size={18} />Keyboard shortcuts</button>
+            <button onClick={() => { setMore(false); router.push('/download'); }}><Icon n="download" size={18} />Get the app</button>
             <button className="danger" onClick={logout}><Icon n="logout" size={18} />Log out</button>
           </div>
         </Dialog>

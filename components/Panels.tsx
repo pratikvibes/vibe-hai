@@ -19,11 +19,26 @@ export function LyricLines({ lyr, cur, offset, onSeek, onPick }: { lyr: Lyr; cur
   const lines = lyr?.lines || [];
   const a = useMemo(() => activeLine(lines, cur + offset), [lines, cur, offset]);
 
-  useEffect(() => {
+  const lastA = useRef(-1);
+  const center = (smooth: boolean) => {
     const el = box.current?.querySelector('[data-a="1"]') as HTMLElement | null;
-    if (!el || !box.current || Date.now() - touched.current < 3500) return; // let the user scroll freely for a moment
-    box.current.scrollTo({ top: el.offsetTop - box.current.clientHeight / 2 + el.clientHeight / 2, behavior: 'smooth' });
-  }, [a, lines]);
+    if (!el || !box.current) return;
+    box.current.scrollTo({ top: el.offsetTop - box.current.clientHeight / 2 + el.clientHeight / 2, behavior: smooth ? 'smooth' : 'auto' });
+  };
+
+  useEffect(() => {
+    if (document.visibilityState === 'hidden') return; // hidden tab: nothing to animate, the jump happens on return
+    if (Date.now() - touched.current < 3500) { lastA.current = a; return; } // let the user scroll freely for a moment
+    const far = Math.abs(a - lastA.current) > 2; // a big jump (seek, tab return) snaps instead of racing past every line
+    lastA.current = a;
+    center(!far);
+  }, [a, lines]); // eslint-disable-line
+
+  useEffect(() => { // coming back to the tab: snap straight to the line being sung right now
+    const back = () => { if (document.visibilityState === 'visible') { touched.current = 0; requestAnimationFrame(() => center(false)); } };
+    document.addEventListener('visibilitychange', back); window.addEventListener('focus', back);
+    return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back); };
+  }, []); // eslint-disable-line
 
   if (!lyr) return <div className="lyr-skel" role="status" aria-label="Finding lyrics">{[70, 90, 55, 80, 65].map((w, i) => <i className="sk" key={i} style={{ width: w + '%' }} />)}</div>;
   if (!lines.length && !lyr.plain) return <div className="lyr-none"><Icon n="lyrics" size={28} /><b>No lyrics found for this one</b><span>Live titles sometimes differ from the studio version.</span></div>;

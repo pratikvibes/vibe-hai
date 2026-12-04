@@ -241,7 +241,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
     }
   }, [track?.id, ready, bump]); // eslint-disable-line
   useEffect(() => {
-    const t = setInterval(() => {
+    const tick = () => {
       if (!yt.current?.getCurrentTime || !track) return;
       const c = yt.current.getCurrentTime() || 0; setCur(c); setDur(yt.current.getDuration() || track.duration);
       const nw = nowRef.current;
@@ -250,8 +250,11 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
         logged.current = track.id + bump;
         api('/api/history', 'POST', { id: track.id, title: track.title, artist: track.artist, seconds: Math.round(yt.current.getDuration() || 180) });
       }
-    }, 250); // 4 updates a second keeps the lyrics tight
-    return () => clearInterval(t);
+    };
+    const t = setInterval(tick, 250); // 4 updates a second keeps the lyrics tight (browsers slow this down in hidden tabs)
+    const back = () => { if (document.visibilityState === 'visible') tick(); }; // catch up the moment the tab is visible again
+    document.addEventListener('visibilitychange', back); window.addEventListener('focus', back);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back); };
   }, [track?.id, bump]); // eslint-disable-line
   useEffect(() => { // remember the playing position (this browser + account)
     const save = (beacon = false) => {
