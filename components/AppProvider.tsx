@@ -119,12 +119,15 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   const intent = useRef<{ id: string; title: string; artist: string; query: string; n: number } | null>(null);
   const skips = useRef<{ id: string; title: string; artist: string }[]>([]);
   const want = useRef(false), keep = useRef<ReturnType<typeof createKeepAlive> | null>(null); // want = the person wants music playing
-  // one tab plays at a time (like Spotify's "listening on another device"): tabs talk over a BroadcastChannel
-  const me = useRef(Math.random().toString(36).slice(2)), bc = useRef<BroadcastChannel | null>(null), remote = useRef<{ id?: string; pos: number } | null>(null);
-  const elseT = useRef<any>(null), elsewhereRef = useRef(false), yielding = useRef(false);
-  const [elsewhere, setElsewhere] = useState(false);
+  // ONE tab makes the sound (like Spotify's "listening on another device"). The other tabs mirror it (song, play/pause, time)
+  // and show a banner. Tabs talk over a BroadcastChannel.
+  const me = useRef(Math.random().toString(36).slice(2)), bc = useRef<BroadcastChannel | null>(null);
+  const remote = useRef<{ id?: string; pos: number; at: number; playing: boolean } | null>(null);
+  const elseT = useRef<any>(null), elsewhereRef = useRef(false), yielding = useRef(false), owned = useRef(false); // owned = this tab is the one making sound
+  const [elsewhere, setElsewhere] = useState(false); const [rst, setRst] = useState({ playing: false }); const [rcur, setRcur] = useState(0);
   const setEls = (v: boolean) => { elsewhereRef.current = v; setElsewhere(v); };
   const post = (m: any) => { try { bc.current?.postMessage({ ...m, from: me.current }); } catch {} };
+  const stateMsg = (full: boolean, pl: boolean) => ({ type: 'state', id: qRef.current[iRef.current]?.id, idx: iRef.current, playing: pl, pos: curRef.current, q: full ? qRef.current : undefined });
   qRef.current = queue; iRef.current = idx; curRef.current = cur; playRef.current = playing; idxRef.current = idx;
   const track = queue[idx];
   const sheet = mob && pathname === '/now-playing';
@@ -197,24 +200,51 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
     const ch = new BroadcastChannel('vh-player'); bc.current = ch;
     ch.onmessage = (ev) => {
       const m = ev.data; if (!m || m.from === me.current) return;
-      if (m.type === 'playing') { // another tab started (or is still playing): this one steps aside
-        remote.current = { id: m.id, pos: m.pos || 0 }; setEls(true);
-        clearTimeout(elseT.current); elseT.current = setTimeout(() => setEls(false), 8000); // that tab was closed: stop showing the banner
-        if (want.current || playRef.current) {
-          yielding.current = true; want.current = false; yt.current?.pauseVideo?.(); keep.current?.stop();
-          setTimeout(() => { yielding.current = false; }, 1500);
+      if (m.type === 'state') {
+        if (!m.playing && !elsewhereRef.current) return; // an idle tab ignores another tab that is merely paused
+        remote.current = { id: m.id, pos: m.pos || 0, at: Date.now(), playing: !!m.playing };
+        setRst({ playing: !!m.playing }); setRcur(m.pos || 0);
+        clearTimeout(elseT.current);
+        if (m.playing) {
+          setEls(true); owned.current = false;
+          elseT.current = setTimeout(() => setEls(false), 8000); // no more updates: that tab was closed
+          if (want.current || playRef.current) { // this tab steps aside
+            yielding.current = true; want.current = false; yt.current?.pauseVideo?.(); keep.current?.stop();
+            setTimeout(() => { yielding.current = false; }, 1500);
+          }
         }
-      } else if (m.type === 'paused') { clearTimeout(elseT.current); setEls(false); }
-      else if (m.type === 'hello' && playRef.current) ch.postMessage({ type: 'playing', from: me.current, id: qRef.current[iRef.current]?.id, pos: curRef.current });
+        // mirror what the other tab is playing: same queue, same song
+        if (Array.isArray(m.q)) { setQueue(m.q); if (typeof m.idx === 'number') setIdx(m.idx); }
+        else if (m.id && m.id !== qRef.current[iRef.current]?.id) {
+          const k = qRef.current.findIndex((t) => t.id === m.id);
+          if (k >= 0) setIdx(k); else ch.postMessage({ type: 'need', from: me.current });
+        }
+      } else if (m.type === 'hello' || m.type === 'need') { if (owned.current && (playRef.current || m.type === 'need')) ch.postMessage({ ...stateMsg(true, playRef.current), from: me.current }); }
+      else if (m.type === 'cmd' && owned.current) { // remote control from a mirror tab
+        if (m.action === 'pause') { want.current = false; yt.current?.pauseVideo?.(); }
+        else if (m.action === 'play') { want.current = true; yt.current?.playVideo?.(); }
+        else if (m.action === 'next') nextRef.current?.();
+        else if (m.action === 'prev') act.current.prev?.();
+        else if (m.action === 'seek') yt.current?.seekTo?.(m.pos || 0, true);
+      }
     };
     ch.postMessage({ type: 'hello', from: me.current }); // a newly opened tab asks: is music already playing somewhere?
     return () => { clearTimeout(elseT.current); ch.close(); bc.current = null; };
   }, []);
-  useEffect(() => { // while playing, tell the other tabs every 3 s (they show "playing in another tab" and know where it is)
+  useEffect(() => { // the tab that makes the sound announces every change: play / pause, new song, queue change
+    if (!owned.current || yielding.current) return;
+    post(stateMsg(true, playing));
+  }, [playing, track?.id, queue]); // eslint-disable-line
+  useEffect(() => { // ... and its position every second while playing
     if (!playing) return;
-    const t = setInterval(() => post({ type: 'playing', id: qRef.current[iRef.current]?.id, pos: curRef.current }), 3000);
+    const t = setInterval(() => { if (owned.current && !yielding.current) post(stateMsg(false, true)); }, 1000);
     return () => clearInterval(t);
   }, [playing, track?.id]); // eslint-disable-line
+  useEffect(() => { // mirror tab: move the progress bar along while the other tab is playing
+    if (!elsewhere || !rst.playing) return;
+    const t = setInterval(() => { const r = remote.current; if (r) setRcur(r.pos + (Date.now() - r.at) / 1000); }, 250);
+    return () => clearInterval(t);
+  }, [elsewhere, rst.playing]);
 
   // YouTube player (the #yt element lives in the shell, which never unmounts)
   useEffect(() => {
@@ -225,15 +255,14 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
         events: {
           onReady: () => setReady(true),
           onStateChange: (e: any) => {
-            if (e.data === 1) { want.current = true; setPlaying(true); keep.current?.start(); setEls(false); clearTimeout(elseT.current); post({ type: 'playing', id: qRef.current[iRef.current]?.id, pos: curRef.current }); }
+            if (e.data === 1) { want.current = true; setPlaying(true); keep.current?.start(); setEls(false); clearTimeout(elseT.current); owned.current = true; post(stateMsg(true, true)); }
             if (e.data === 2) {
               setPlaying(false);
-              if (!want.current && !yielding.current) post({ type: 'paused' });
               if (!want.current) keep.current?.stop();
               // the browser paused the video by itself while the tab was hidden: carry on (unless the person paused it)
               else if (document.visibilityState === 'hidden') setTimeout(() => { if (want.current && yt.current?.getPlayerState?.() === 2) yt.current.playVideo(); }, 200);
             }
-            if (e.data === 0) { want.current = false; keep.current?.stop(); post({ type: 'paused' }); nextRef.current?.(true); }
+            if (e.data === 0) { want.current = false; keep.current?.stop(); nextRef.current?.(true); }
           },
         },
       });
@@ -268,7 +297,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
           window.addEventListener('pointerdown', go1, { once: true }); window.addEventListener('keydown', go1, { once: true });
         }, 1800);
       } else yt.current.cueVideoById(arg);
-    } else started.current ? yt.current.loadVideoById(track.id) : yt.current.cueVideoById(track.id);
+    } else started.current && (!elsewhereRef.current || want.current) ? yt.current.loadVideoById(track.id) : yt.current.cueVideoById(track.id);
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({ title: track.title, artist: track.artist, artwork: [{ src: track.thumb }] });
       navigator.mediaSession.setActionHandler('play', () => { want.current = true; yt.current.playVideo(); });
@@ -295,7 +324,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   }, [track?.id, bump]); // eslint-disable-line
   useEffect(() => { // remember the playing position (this browser + account)
     const save = (beacon = false) => {
-      const t = qRef.current[iRef.current]; if (!t || !loaded.current || resume.current) return; // wait until the saved spot has been restored
+      const t = qRef.current[iRef.current]; if (!t || !loaded.current || resume.current || elsewhereRef.current) return; // wait until the saved spot has been restored; a mirror tab never overwrites the real position
       const pos = Math.floor(curRef.current);
       try { localStorage.setItem('vh_pos', JSON.stringify({ id: t.id, t: pos, play: playRef.current })); } catch {}
       const body = JSON.stringify({ pos, idx: iRef.current });
@@ -356,7 +385,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
     } catch { return 0; } finally { fetching.current = false; setAutoBusy(false); }
   }, []);
   useEffect(() => {
-    if (!loaded.current || !track || repeat === 'all' || !autoplay) return;
+    if (!loaded.current || !track || repeat === 'all' || !autoplay || elsewhereRef.current) return; // a mirror tab does not top up the queue
     if (queue.length - idx - 1 >= 6) return;
     const key = queue[queue.length - 1]?.id + ':' + queue.length;
     if (tried.current === key) return;
@@ -410,6 +439,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
     setMenu({ t, i, ctx });
   };
   const next = async (auto = false) => {
+    if (!auto && elsewhereRef.current && !want.current && !playRef.current) { post({ type: 'cmd', action: 'next' }); return; }
     if (auto && repeat === 'one') { want.current = true; yt.current.seekTo(0, true); yt.current.playVideo(); return; }
     if (shuffle && queue.length > 1) { let n = idx; while (n === idx) n = Math.floor(Math.random() * queue.length); return go(n); }
     const lastOwn = queue.reduce((a, t, k) => (t.auto ? a : k), -1); // loop only the playlist, not the suggested songs
@@ -418,13 +448,20 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
     if (track && autoplay && (await fill()) > 0) go(idx + 1);
   };
   nextRef.current = next;
-  const prev = () => (cur > 5 || idx === 0 ? yt.current?.seekTo(0) : go(idx - 1));
-  const toggle = () => { if (!track) return; started.current = true; if (playing) { want.current = false; yt.current.pauseVideo(); } else { want.current = true; yt.current.playVideo(); } };
+  const prev = () => {
+    if (elsewhereRef.current && !want.current && !playRef.current) { post({ type: 'cmd', action: 'prev' }); return; }
+    return cur > 5 || idx === 0 ? yt.current?.seekTo(0) : go(idx - 1);
+  };
+  const toggle = () => {
+    if (!track) return;
+    if (elsewhereRef.current && !want.current && !playRef.current) { if (remote.current?.playing) { post({ type: 'cmd', action: 'pause' }); return; } return playHere(); } // mirror tab: pause the other tab, or take over
+    started.current = true; if (playing) { want.current = false; yt.current.pauseVideo(); } else { want.current = true; yt.current.playVideo(); }
+  };
   const playHere = () => { // take the music over from the other tab: same song, same second
-    if (!track) return; started.current = true; want.current = true;
-    const r = remote.current, k = r?.id ? qRef.current.findIndex((t) => t.id === r.id) : -1;
-    if (r && k >= 0 && k !== idx) go(k);
-    else { if (r && r.id === track.id && r.pos > 3) yt.current?.seekTo?.(r.pos, true); yt.current?.playVideo?.(); }
+    if (!track) return;
+    const r = remote.current, pos = r ? r.pos + (r.playing ? (Date.now() - r.at) / 1000 : 0) : curRef.current;
+    started.current = true; want.current = true; setEls(false); clearTimeout(elseT.current);
+    yt.current?.loadVideoById?.({ videoId: track.id, startSeconds: pos > 3 ? pos : 0 });
   };
   const like = async (t: T) => {
     if (liked(t.id)) { setLikes(likes.filter((l) => l.id !== t.id)); await api('/api/likes?id=' + t.id, 'DELETE'); }
@@ -440,7 +477,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   const mute = () => { if (vol > 0) { lastVol.current = vol; setVol(0); } else setVol(lastVol.current || 80); };
   const focusSearch = () => searchEl.current?.focus();
   const openFromLib = (id: number) => router.push('/playlist/' + id);
-  const seekTo = (s: number) => { if (track) { yt.current?.seekTo(s, true); setCur(s); } };
+  const seekTo = (s: number) => { if (elsewhereRef.current && !want.current && !playRef.current) { post({ type: 'cmd', action: 'seek', pos: s }); setRcur(s); if (remote.current) remote.current = { ...remote.current, pos: s, at: Date.now() }; return; } if (track) { yt.current?.seekTo(s, true); setCur(s); } };
   const fsEl = () => { const d: any = document; return d.fullscreenElement || d.webkitFullscreenElement || null; };
   const closeBig = () => {
     setBig(false);
@@ -484,7 +521,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   }, []);
 
   const value = {
-    user, setUser, tab, pathname, q, setQ, queue, idx, track, playing, cur, dur, shuffle, setShuffle, repeat, setRepeat, inList, cycleRepeat, openMenu,
+    user, setUser, tab, pathname, q, setQ, queue, idx, track, playing: elsewhere ? rst.playing : playing, cur: elsewhere ? rcur : cur, dur, shuffle, setShuffle, repeat, setRepeat, inList, cycleRepeat, openMenu,
     likes, lists, open, setOpen, pick, setPick, edit, setEdit, del, setDel, lm, setLm, menu, setMenu, more, setMore,
     lyr, offset, setOffset, toast, toastAct, reduceMotion, setReduceMotion, vol, setVol, searchEl, panel, setPanel, ctxName, mob, autoplay, setAutoplay, autoBusy,
     big, closeBig, qLoaded, likesReady, listsReady, online, sheet, stage, say, liked, go_tab, loadLists, playNow, go, addQ, addNext, move, removeQ, clearQ, next, prev,
@@ -493,10 +530,10 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   return (
     <AppCtx.Provider value={value}>
       {children}
-      {elsewhere && !playing && (
+      {elsewhere && (
         <div className="elsewhere" role="status" aria-live="polite">
-          <span className="eq" aria-hidden="true"><i /><i /><i /></span>
-          <span>Playing in another tab</span>
+          {rst.playing && <span className="eq" aria-hidden="true"><i /><i /><i /></span>}
+          <span>{rst.playing ? 'Playing in another tab' : 'Paused in another tab'}</span>
           {track && <button type="button" onClick={playHere}>Play here</button>}
         </div>
       )}
