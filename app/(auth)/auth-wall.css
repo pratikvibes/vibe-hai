@@ -64,11 +64,14 @@
   .auth2 .auth2-brand.wall .wl{font-size:clamp(15px,4.4vw,24px);transform:rotate(calc(var(--d) * 8deg)) translateX(calc(var(--cd-r) + 16px)) translateY(-50%)}
   .wall-foot{display:none}
   .auth2-form{position:relative;z-index:1;padding-top:calc(var(--st,0px) + 20px)}
-  .auth2-wrap{margin:0 auto;width:min(440px,100%);padding:clamp(20px,5vw,32px) clamp(16px,5vw,28px);border-radius:28px;
-    background:rgba(10,10,14,.52);border:1px solid rgba(255,255,255,.09);
-    -webkit-backdrop-filter:blur(10px) saturate(1.2);backdrop-filter:blur(10px) saturate(1.2);
-    box-shadow:0 24px 70px -20px rgba(0,0,0,.7)}
-  .auth2-cta{background:linear-gradient(transparent,rgba(10,10,14,.75) 35%)}
+  /* no box: the form sits straight on the page; the record + lyrics behind it are what get blurred */
+  .auth2 .auth2-brand.wall .wcd,.auth2 .auth2-brand.wall .wall-lines{filter:blur(5px);transform-origin:center}
+  .auth2 .auth2-brand.wall .wcd{transform:translate(-50%,-50%) scale(1.02)}
+  .auth2 .auth2-brand.wall::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:2;
+    background:linear-gradient(180deg,rgba(7,7,10,.45),rgba(7,7,10,.25) 40%,rgba(7,7,10,.5))}
+  .auth2-wrap{margin:0 auto;width:min(440px,100%);padding:0;background:none;border:0;box-shadow:none;
+    -webkit-backdrop-filter:none;backdrop-filter:none}
+  .auth2-cta{background:linear-gradient(transparent,rgba(7,7,10,.7) 35%)}
   .auth2-logo{width:170px}
 }
 @media (prefers-reduced-motion:reduce){.wcd-sheen,.wcd-label{animation:none}}
