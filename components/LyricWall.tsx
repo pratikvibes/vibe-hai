@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react';
 
 /* Login brand panel: a big vinyl half off the left edge, spinning like a wheel, and a "lyrics wall" that
    scrolls like synced lyrics (the line being sung glows in the brand gradient). Purely decorative. */
-const LINES = ['Music heals everything', 'Dream a little louder', 'stay a little longer', 'Let the night play on', 'Forever starts here', 'One more song', 'Turn it up slow',
-  'Hold this moment close', 'Let the bass carry you', 'Close your eyes and drift', 'Every song finds a way home', 'Sing it like no one hears', 'Press play on tonight', 'Where the quiet turns to music'];
+const LINES = ['Shape of you, a melody on repeat', 'Dancing slow beneath the neon glow', 'Two hearts keeping time to the beat', 'Pull me closer, let the rhythm show', 'Every move says what words can\u2019t say', 'Lost in the groove, we\u2019re finding our way', 'Spin me round till the morning light', 'Feel the bass in your heartbeat tonight', 'Turn it up and let the night play on', 'One more song before the dawn',
+  'Music heals everything', 'Dream a little louder'];
 const N = LINES.length;
 const OPACITY = [1, 0.32, 0.2, 0.13, 0.08, 0.04, 0]; // by distance from the line being sung; the outermost pair is invisible so lines slide in and out unseen
 
