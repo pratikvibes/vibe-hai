@@ -1,0 +1,58 @@
+/* Login / signup: lyrics-wall brand panel + logo on the form side */
+
+.auth2-brand.wall{display:block;position:relative;padding:0;overflow:hidden;
+  background:
+    radial-gradient(55% 45% at 0% 6%,rgba(255,90,69,.34),transparent 70%),
+    radial-gradient(55% 45% at 0% 100%,rgba(47,194,168,.30),transparent 70%),
+    radial-gradient(rgba(255,255,255,.04) 1px,transparent 1px) 0 0/24px 24px,
+    #07070A}
+
+/* the record: centre sits on the left edge, so about half of it shows */
+.wcd{position:absolute;left:0;top:50%;width:min(112%,112dvh);aspect-ratio:1;transform:translate(-52%,-50%);border-radius:50%;
+  background:repeating-radial-gradient(circle at 50% 50%,#0a0a0e 0 1.5px,#16161c 1.5px 3px),#0a0a0d;
+  box-shadow:0 0 0 1.5px rgba(255,255,255,.07),0 -50px 150px -30px rgba(255,90,69,.6),0 60px 150px -30px rgba(47,194,168,.55)}
+.wcd::before{content:"";position:absolute;inset:0;border-radius:50%;padding:2.5px;pointer-events:none;
+  background:conic-gradient(from 210deg,#FF5A45,#E8456B 25%,rgba(255,255,255,.12) 45%,#2FC2A8 70%,rgba(255,255,255,.12) 85%,#FF5A45);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.wcd::after{content:"";position:absolute;inset:0;border-radius:50%;pointer-events:none;background:linear-gradient(115deg,rgba(255,255,255,.09),transparent 42%)}
+.wcd-sheen{position:absolute;inset:0;border-radius:50%;mix-blend-mode:screen;will-change:transform;animation:wspin 9s linear infinite;
+  background:conic-gradient(from 0deg,transparent 0 6%,rgba(255,255,255,.14) 10%,transparent 16%,transparent 45%,rgba(47,194,168,.22) 55%,transparent 62%,transparent 80%,rgba(255,90,69,.2) 88%,transparent 95%)}
+.wcd-label{position:absolute;inset:33%;border-radius:50%;will-change:transform;animation:wspin 6s linear infinite;
+  background:radial-gradient(circle at 50% 14%,#fff 0 3%,transparent 3.6%),conic-gradient(from 0deg,#FF5A45,#E8456B,#2FC2A8,#E8456B,#FF5A45);
+  box-shadow:0 0 0 7px #0a0a0d,inset 0 0 0 2px rgba(255,255,255,.3),0 0 60px rgba(232,69,107,.35)}
+.wcd-label::before{content:"";position:absolute;inset:15%;border-radius:50%;border:3px dotted rgba(255,255,255,.55)}
+.wcd-label::after{content:"";position:absolute;inset:44%;border-radius:50%;background:#0a0a0d;box-shadow:0 0 0 2px rgba(255,255,255,.75)}
+@keyframes wspin{to{transform:rotate(360deg)}}
+.auth2.fast .wcd-sheen,.auth2.fast .wcd-label{animation-duration:.9s}
+
+.wall-orbit{position:absolute;left:-10%;top:5%;width:125%;height:90%;border:1px solid rgba(255,110,100,.26);border-radius:50%;transform:rotate(-14deg);pointer-events:none}
+
+/* the lyrics wall */
+.wall-lines{position:absolute;inset:0 0 0 46%;--lh:clamp(70px,11dvh,118px);pointer-events:none;
+  -webkit-mask-image:linear-gradient(90deg,#000 60%,transparent 98%);mask-image:linear-gradient(90deg,#000 60%,transparent 98%)}
+.wall-tilt{position:absolute;inset:0;transform:rotate(-6deg)}
+.wl{position:absolute;left:0;top:50%;margin:0;white-space:nowrap;color:rgba(255,255,255,.92);
+  font:italic 800 clamp(26px,2.7vw,44px)/1.1 var(--fd);letter-spacing:-.02em;
+  transform:translateY(calc(-50% + var(--d) * var(--lh)));opacity:var(--o);
+  transition:transform .85s cubic-bezier(.22,1,.36,1),opacity .85s}
+.wl span{display:block;transition:opacity .6s}
+.wl b{position:absolute;inset:0;font:inherit;opacity:0;transition:opacity .6s;
+  background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;
+  filter:drop-shadow(0 0 22px rgba(255,90,69,.5))}
+.wl.on span{opacity:0}.wl.on b{opacity:1}
+
+.wall-foot{position:absolute;left:clamp(24px,4vw,56px);right:clamp(24px,4vw,56px);bottom:clamp(20px,4vh,44px);z-index:3}
+.wall-foot .auth2-tag{margin:0 0 10px;text-shadow:0 2px 24px rgba(0,0,0,.8)}
+
+/* logo now lives above the form, on the right */
+.auth2-wrap{width:min(400px,100%);margin:auto;display:grid;gap:clamp(18px,3.2vh,34px);justify-items:center}
+.auth2-wrap .auth2-col{width:100%}
+.auth2-logo{width:min(190px,60%)}
+
+@media (max-width:899.98px){
+  .auth2-brand.wall{display:none}
+  .auth2-form{padding-top:calc(var(--st,0px) + 28px)}
+  .auth2-wrap{margin:0 auto}
+  .auth2-logo{width:170px}
+}
+@media (prefers-reduced-motion:reduce){.wcd-sheen,.wcd-label{animation:none}}
