@@ -31,6 +31,17 @@ function NavBar({ pathname }: { pathname: string }) {
   const stop = () => { clearInterval(iv.current); clearTimeout(tm.current); };
   const end = () => { stop(); setW(100); tm.current = setTimeout(() => { setOn(false); setW(0); }, 260); };
   useEffect(() => { end(); }, [pathname]); // eslint-disable-line
+  // The browser's own right-click menu (Back, Reload, Inspect ...) never shows inside the app. Text fields and selected text keep it so copy / paste still work.
+  useEffect(() => {
+    const h = (e: MouseEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.('input,textarea,[contenteditable="true"]')) return;
+      if (String(window.getSelection?.() || '').length > 0) return;
+      e.preventDefault();
+    };
+    document.addEventListener('contextmenu', h);
+    return () => document.removeEventListener('contextmenu', h);
+  }, []);
   useEffect(() => {
     const h = (e: MouseEvent) => {
       const a = (e.target as HTMLElement)?.closest?.('a[href^="/"]') as HTMLAnchorElement | null;
@@ -237,7 +248,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </main>
 
       {dockOn && (
-        <aside className="dock" aria-label={panel === 'queue' ? 'Queue' : panel === 'lyrics' ? 'Lyrics' : 'Now playing'}>
+        <aside className="dock" aria-label={panel === 'queue' ? 'Queue' : panel === 'lyrics' ? 'Lyrics' : 'Now playing'} onContextMenu={(e) => { if (track) openMenu(track, idx, 'search', e); }}>
           {!A.qLoaded && <><div className="dock-h"><h3>{panel === 'queue' ? 'Queue' : panel === 'lyrics' ? 'Lyrics' : 'Now playing'}</h3><button className="ib" onClick={() => setPanel(null)} aria-label="Close panel"><Icon n="x" size={18} /></button></div><SkelDock lyrics={panel !== 'queue'} /></>}
           {A.qLoaded && panel === 'now' && <NowPanel track={track} ctx={ctxName} liked={track ? liked(track.id) : false} lyr={lyr} cur={cur} dur={dur} no={idx + 1} playing={playing} offset={offset} onSeek={seekTo}
             onToggle={toggle} onPrev={prev} onNext={() => next()}
@@ -278,7 +289,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </nav>
 
       {A.big && !mob && track && (
+        <div style={{ display: 'contents' }} onContextMenu={(e) => openMenu(track, idx, 'search', e)}>
         <NowFull track={track} playing={playing} cur={cur} dur={dur} lyr={lyr} offset={offset} onClose={A.closeBig} onLyricSeek={seekTo} onSeek={seekTo} onToggle={toggle} onPrev={prev} onNext={() => next()} />
+        </div>
       )}
 
       {/* wrapper: YouTube replaces #yt with an iframe; React must only ever see this stable wrapper */}

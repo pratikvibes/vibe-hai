@@ -1,3 +1,4 @@
+import { kugouSearch, simpMusic, lrcmux, youtubeCaptions, alignLines, captionShift, plainRows, fillTimes, estimateLines, matchedEnough } from './lyricsDeep';
 import YouTube from 'youtube-sr';
 export type Track = { id: string; title: string; artist: string; thumb: string; duration: number };
 export type Line = { t: number; s: string };
@@ -200,7 +201,7 @@ export function parseLrc(text: string): Line[] {
   return out.sort((a, b) => a.t - b.t);
 }
 
-export type LyricsOut = { lines: Line[] | null; plain: string | null; source?: string; shift?: number };
+export type LyricsOut = { lines: Line[] | null; plain: string | null; source?: string; shift?: number; sync?: 'captions' | 'captions-only' | 'estimated' };
 
 const lyricCache = new Map<string, LyricsOut>();
 const norm = (x: string) => x.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
@@ -222,7 +223,7 @@ const CREDIT = /^\s*(作词|作曲|编曲|制作人|混音|母带|监制|词|曲
 const noCredits = (ls: Line[]) => ls.filter((l) => !CREDIT.test(l.s));
 const unent = (t: string) => t.replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(+n)).replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
 
-type Ext = { source: 'netease' | 'qq'; name: string; artists: string; duration: number; lrc: () => Promise<string | null> };
+type Ext = { source: 'netease' | 'qq' | 'kugou'; name: string; artists: string; duration: number; lrc: () => Promise<string | null> };
 
 async function neteaseSearch(q: string): Promise<Ext[]> {
   const H = { Referer: 'https://music.163.com/' };
@@ -251,11 +252,15 @@ async function qqSearch(q: string): Promise<Ext[]> {
 
 /** Synced lyrics from NetEase + QQ Music for songs LRCLIB lacks (or only has with a different length).
     A hit must look like the same song (title words, artist, length) before we trust it. */
-async function externalLyrics(cands: { track: string; artist: string }[], title: string, artist: string, duration: number) {
-  const qs = [...new Set(cands.slice(0, 2).map((c) => `${c.artist} ${c.track}`.trim()).filter(Boolean))];
+async function externalLyrics(cands: { track: string; artist: string }[], title: string, artist: string, duration: number, deep = false) {
+  // deep = nothing synced was found yet: more wordings, one more source (Kugou) and a wider length tolerance
+  const qs = [...new Set([
+    ...cands.slice(0, deep ? 4 : 2).map((c) => `${c.artist} ${c.track}`.trim()),
+    ...(deep ? [`${cleanArtist(artist)} ${clean(title)}`.trim(), clean(title), cands[0]?.track || ''] : []),
+  ].map((x) => x.trim()).filter((x) => x.length > 1))].slice(0, deep ? 6 : 2);
   if (!qs.length && clean(title)) qs.push(clean(title));
   if (!qs.length) return [];
-  const all = (await Promise.all(qs.flatMap((q) => [neteaseSearch(q), qqSearch(q)]))).flat();
+  const all = (await Promise.all(qs.flatMap((q) => [neteaseSearch(q), qqSearch(q), ...(deep ? [kugouSearch(q)] : [])]))).flat();
   const wantT = new Set(toks(title)), wantA = new Set([...toks(cleanArtist(artist)), ...toks(title)]);
   const ct = norm(clean(title)), seen = new Set<string>();
   const ok = all.filter((e) => {
@@ -264,10 +269,10 @@ async function externalLyrics(cands: { track: string; artist: string }[], title:
     const nameOk = (rt.length && rt.filter((w) => wantT.has(w)).length / rt.length >= 0.6) || (nm.length > 2 && ct.length > 2 && (ct.includes(nm) || nm.includes(ct)));
     const durGap = duration && e.duration ? Math.abs(e.duration - duration) : 999;
     const artOk = !e.artists || toks(e.artists).some((w) => wantA.has(w)) || durGap <= 3; // same length within 3 s is a strong sign
-    return nameOk && artOk && (durGap === 999 || durGap <= 15);
+    return nameOk && artOk && (durGap === 999 || durGap <= (deep ? 25 : 15));
   });
   const rank = (e: Ext) => (duration && e.duration ? Math.abs(e.duration - duration) : 20);
-  const top = ok.sort((a, b) => rank(a) - rank(b)).slice(0, 4);
+  const top = ok.sort((a, b) => rank(a) - rank(b)).slice(0, deep ? 6 : 4);
   const got = await Promise.all(top.map(async (e) => {
     const raw = await e.lrc(); if (!raw) return null;
     const lines = noCredits(parseLrc(raw)); if (lines.length <= 3) return null;
@@ -288,11 +293,15 @@ async function ovh(artist: string, track: string): Promise<string | null> {
   } catch { return null; } finally { clearTimeout(timer); }
 }
 
-export async function getLyrics(title: string, artist: string, duration = 0): Promise<LyricsOut> {
-  const key = `${title}|${artist}|${Math.round(duration)}`;
+export async function getLyrics(title: string, artist: string, duration = 0, videoId = ''): Promise<LyricsOut> {
+  const key = `${title}|${artist}|${Math.round(duration)}|${videoId}`;
   if (lyricCache.has(key)) return lyricCache.get(key)!;
+  const capsP = videoId ? youtubeCaptions(videoId) : Promise.resolve<Line[] | null>(null); // runs alongside the lookups below; the video's own caption timing
 
   const cands = candidates(title, artist);
+  // two more synced sources found by research, started now so they run while LRCLIB is being asked
+  const simpP = videoId ? simpMusic(videoId, duration) : Promise.resolve(null);
+  const muxP = lrcmux(cands.find((c) => c.artist)?.artist || '', cands[0]?.track || clean(title), duration);
   const pool: Rec[] = [];
   const add = (x: Rec | Rec[] | null, loose = false) => {
     if (!x) return; const arr = Array.isArray(x) ? x : [x];
@@ -349,7 +358,12 @@ export async function getLyrics(title: string, artist: string, duration = 0): Pr
 
   // 3b) LRCLIB has no synced lyrics, or only a version whose length differs from this video: ask NetEase + QQ Music
   if (!chosen.lines || (duration > 0 && ownGap > 5)) {
-    const ext = (await externalLyrics(cands, title, artist, duration)).filter((x) => fits(x.lines)).sort((a, b) => a.gap - b.gap)[0];
+    const extra = (await Promise.all([simpP, muxP])).flatMap((r) => {
+      if (!r) return [];
+      const lines = noCredits(parseLrc(r.lrc)); if (lines.length <= 3) return [];
+      return [{ lines, source: r.source, dur: r.dur, gap: r.dur && duration ? Math.abs(r.dur - duration) : 6 }]; // lrcmux gives no length: treated as a middling match
+    });
+    const ext = [...extra, ...(await externalLyrics(cands, title, artist, duration, !chosen.lines))].filter((x) => fits(x.lines)).sort((a, b) => a.gap - b.gap)[0];
     if (ext && (!chosen.lines || ext.gap + 2 < ownGap)) {
       chosen = { lines: ext.lines, source: ext.source, dur: ext.dur };
       if (!plain) plain = ext.lines.map((l) => l.s).filter(Boolean).join('\n');
@@ -360,6 +374,13 @@ export async function getLyrics(title: string, artist: string, duration = 0): Pr
   let shift = 0;
   if (chosen.lines && duration > 0 && chosen.dur > 0) { const d = duration - chosen.dur; if (d >= 3 && d <= 40) shift = -Math.round(d * 10) / 10; }
 
+  // A synced file from another source, or from a version whose length differs: check its timing against the video's captions
+  if (chosen.lines && (chosen.source !== 'lrclib' || ownGap > 2)) {
+    const caps = await capsP;
+    const cs = caps ? captionShift(chosen.lines, caps) : null;
+    if (cs !== null) shift = cs;
+  }
+
   const res: LyricsOut = { lines: chosen.lines, plain, source: chosen.lines || plain ? chosen.source : undefined, shift: shift || undefined };
 
   // 4) still nothing: plain (not time-synced) text from another source
@@ -368,8 +389,24 @@ export async function getLyrics(title: string, artist: string, duration = 0): Pr
     for (const c of tries) { const t = await ovh(c.artist, c.track); if (t) { res.plain = t; res.source = 'lyrics.ovh'; break; } }
   }
 
+  // 5) words but no timing: line them up with the video's own captions, else spread them over the song
+  if (!res.lines && res.plain) {
+    const rows = plainRows(res.plain), caps = await capsP;
+    if (caps && rows.length >= 4) {
+      const ts = alignLines(rows.map((r) => r.s), caps);
+      if (matchedEnough(ts)) { const ls = fillTimes(rows, ts, duration); if (ls.length) { res.lines = ls; res.sync = 'captions'; } }
+    }
+    if (!res.lines) { const ls = estimateLines(res.plain, duration); if (ls) { res.lines = ls; res.sync = 'estimated'; } }
+  }
+
+  // 6) no lyrics anywhere: the captions themselves (auto-captions can contain mistakes, but they are timed)
+  if (!res.lines && !res.plain) {
+    const caps = await capsP;
+    if (caps && caps.length >= 8) { res.lines = caps; res.plain = caps.map((c) => c.s).join('\n'); res.source = 'youtube'; res.sync = 'captions-only'; }
+  }
+
   if (lyricCache.size > 200) lyricCache.clear();
-  if (res.lines || res.plain) lyricCache.set(key, res);
+  if ((res.lines || res.plain) && res.sync !== 'estimated') lyricCache.set(key, res);
   return res;
 }
 

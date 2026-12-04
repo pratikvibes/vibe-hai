@@ -279,7 +279,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
     let live = true, saved: string | null = null;
     try { saved = localStorage.getItem('vh_off_' + track.id); } catch {}
     setOffsetState(+(saved || 0));
-    api(`/api/lyrics?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&duration=${Math.round(track.duration || 0)}`)
+    api(`/api/lyrics?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}&duration=${Math.round(track.duration || 0)}&id=${encodeURIComponent(track.id)}`)
       .then((d) => {
         if (!live) return;
         setLyr(d?.error ? { lines: null, plain: null } : d);

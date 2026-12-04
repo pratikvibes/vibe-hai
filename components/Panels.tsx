@@ -66,7 +66,8 @@ export function NowPanel({ track, ctx, liked, lyr, cur, dur, no, playing, offset
 export function LyricsPanel({ track, lyr, cur, offset, setOffset, onSeek, onClose }: any) {
   const [pick, setPick] = useState(false);
   useEffect(() => setPick(false), [track?.id]);
-  const SRC: Record<string, string> = { lrclib: 'LRCLIB', netease: 'NetEase', qq: 'QQ Music', 'lyrics.ovh': 'lyrics.ovh' };
+  const SRC: Record<string, string> = { lrclib: 'LRCLIB', netease: 'NetEase', qq: 'QQ Music', 'lyrics.ovh': 'lyrics.ovh', kugou: 'Kugou', simpmusic: 'SimpMusic', lrcmux: 'lrcmux', youtube: 'YouTube captions' };
+  const NOTE: Record<string, string> = { captions: 'Lined up with this video\u2019s captions.', 'captions-only': 'Built from auto-captions, so some words may be off.', estimated: 'Timing is estimated for this song. Tap Sync on the line you are hearing to lock it in.' };
   return (
     <>
       {onClose && <div className="dock-h"><h3>Lyrics</h3><button className="ib" onClick={onClose} aria-label="Close panel"><Icon n="x" size={18} /></button></div>}
@@ -85,6 +86,7 @@ export function LyricsPanel({ track, lyr, cur, offset, setOffset, onSeek, onClos
             )}
           </div>
           {pick && <p className="sync-hint" role="status">Tap the line you are hearing right now.</p>}
+          {!pick && lyr?.sync && <p className="sync-hint" role="note">{NOTE[lyr.sync]}</p>}
           <LyricLines lyr={lyr} cur={cur} offset={offset} onSeek={onSeek} onPick={pick ? (l: Line) => { setOffset(+(l.t - cur).toFixed(1)); setPick(false); } : undefined} />
         </>
       )}
