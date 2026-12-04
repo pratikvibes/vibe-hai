@@ -892,7 +892,13 @@ html{zoom:.9}
 .ctxm{position:fixed;z-index:var(--z-dialog);min-width:240px;max-width:300px;padding:8px;background:var(--bg-2);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--sh-3);animation:ddIn .12s var(--ease) both;transform-origin:top left}
 .ctxm .dlg-song{padding:6px 6px 10px;grid-template-columns:40px minmax(0,1fr);gap:10px}
 .ctxm .dlg-song img{width:40px;height:40px}
-.ctxm .dlg-song b,.ctxm .dlg-song span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ctxm .dlg-song b,.ctxm .dlg-song div>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* playlist / Liked Songs cover in the menu header: keep its size, grid centring and gradient (the rule above used to flatten it) */
+.ctxm .dlg-song .cv{display:grid;width:40px;height:40px;border-radius:var(--r-xs);font-size:inherit}
+.ctxm .dlg-song .cv.liked{background:var(--grad-v);color:var(--accent-ink)}
+.ctxm .dlg-song .cv.gen{color:#fff}
+.ctxm .dlg-song .cv .ini{font-size:17px}
+.ctxm .dlg-song .cv svg{display:block;flex:none}
 .ctxm .dlg-list button{width:100%;min-height:38px;font-size:14.5px}
 .ctxm .dlg-list button.danger{color:var(--danger)}
 /* the YouTube mount point sits in a stable wrapper (React never anchors inserts to #yt, which YouTube replaces) */

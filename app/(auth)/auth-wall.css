@@ -54,10 +54,21 @@
 .auth2-wrap .auth2-col{width:100%}
 .auth2-logo{width:min(190px,60%)}
 
-@media (max-width:899.98px){
-  .auth2-brand.wall{display:none}
-  .auth2-form{padding-top:calc(var(--st,0px) + 28px)}
-  .auth2-wrap{margin:0 auto}
+/* phone + tablet: the spinning record and lyrics sit BEHIND the form, softly blurred by a glass card */
+@media (max-width:1023.98px){
+  .auth2{position:relative;isolation:isolate}
+  .auth2 .auth2-brand.wall{display:block;position:fixed;inset:0;z-index:0;padding:0;
+    --cd:min(96vw,74dvh);--cd-r:calc(var(--cd) / 2)}
+  .auth2 .auth2-brand.wall .wcd{left:0;transform:translate(-50%,-50%)}
+  .auth2 .auth2-brand.wall .wall-lines{-webkit-mask-image:linear-gradient(90deg,#000 80%,transparent 100%);mask-image:linear-gradient(90deg,#000 80%,transparent 100%)}
+  .auth2 .auth2-brand.wall .wl{font-size:clamp(15px,4.4vw,24px);transform:rotate(calc(var(--d) * 8deg)) translateX(calc(var(--cd-r) + 16px)) translateY(-50%)}
+  .wall-foot{display:none}
+  .auth2-form{position:relative;z-index:1;padding-top:calc(var(--st,0px) + 20px)}
+  .auth2-wrap{margin:0 auto;width:min(440px,100%);padding:clamp(20px,5vw,32px) clamp(16px,5vw,28px);border-radius:28px;
+    background:rgba(10,10,14,.52);border:1px solid rgba(255,255,255,.09);
+    -webkit-backdrop-filter:blur(10px) saturate(1.2);backdrop-filter:blur(10px) saturate(1.2);
+    box-shadow:0 24px 70px -20px rgba(0,0,0,.7)}
+  .auth2-cta{background:linear-gradient(transparent,rgba(10,10,14,.75) 35%)}
   .auth2-logo{width:170px}
 }
 @media (prefers-reduced-motion:reduce){.wcd-sheen,.wcd-label{animation:none}}

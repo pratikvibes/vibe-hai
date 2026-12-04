@@ -16,10 +16,13 @@ export default function CtxMenu({ x, y, onClose, children }: { x: number; y: num
   useEffect(() => {
     const down = (e: MouseEvent) => { if (el.current && !el.current.contains(e.target as Node)) onClose(); };
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    const away = () => onClose();
+    // ignore the first moments (layout shifts / list refreshes right after opening) and scrolling inside the menu itself
+    const t0 = Date.now();
+    const away = () => { if (Date.now() - t0 > 400) onClose(); };
+    const scrolled = (e: Event) => { if (el.current && e.target instanceof Node && el.current.contains(e.target)) return; away(); };
     document.addEventListener('mousedown', down, true); window.addEventListener('keydown', key);
-    window.addEventListener('resize', away); window.addEventListener('blur', away); window.addEventListener('scroll', away, true);
-    return () => { document.removeEventListener('mousedown', down, true); window.removeEventListener('keydown', key); window.removeEventListener('resize', away); window.removeEventListener('blur', away); window.removeEventListener('scroll', away, true); };
+    window.addEventListener('resize', away); window.addEventListener('blur', away); window.addEventListener('scroll', scrolled, true);
+    return () => { document.removeEventListener('mousedown', down, true); window.removeEventListener('keydown', key); window.removeEventListener('resize', away); window.removeEventListener('blur', away); window.removeEventListener('scroll', scrolled, true); };
   }, [onClose]);
   return (
     <div ref={el} className="ctxm" role="menu" style={{ left: pos.x, top: pos.y, visibility: pos.ready ? 'visible' : 'hidden' }} onContextMenu={(e) => e.preventDefault()}>
