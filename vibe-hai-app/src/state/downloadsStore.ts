@@ -67,8 +67,6 @@ function mapDownloadError(code?: string, fallbackMsg?: string): string {
 
 export function formatSourceName(src?: string): string {
   if (src === 'jiosaavn') return 'JioSaavn';
-  if (src === 'audius') return 'Audius';
-  if (src === 'hearthis') return 'HearThis';
   return src || 'alternative source';
 }
 
@@ -185,9 +183,10 @@ export const useDownloadsStore = create<DownloadsState>((set, get) => {
       }
 
       const hdrs = res.headers || {};
-      const matchedSource = hdrs['x-source'] || hdrs['X-Source'];
+      const rawSource = hdrs['x-source'] || hdrs['X-Source'];
+      const matchedSource = rawSource && !rawSource.startsWith('rapidapi:') && rawSource !== 'youtube' ? rawSource : undefined;
       const rawMatchedTitle = hdrs['x-matched-title'] || hdrs['X-Matched-Title'];
-      const matchedTitle = rawMatchedTitle ? decodeURIComponent(rawMatchedTitle) : undefined;
+      const matchedTitle = matchedSource && rawMatchedTitle ? decodeURIComponent(rawMatchedTitle) : undefined;
 
       updateTask(id, { status: 'saving', progress: 98, matchedSource, matchedTitle });
 

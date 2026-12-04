@@ -200,3 +200,96 @@ export async function findJioSaavnAudio(
     return null;
   }
 }
+
+export async function findJioSaavnStrictAudio(
+  title: string,
+  artist: string,
+  expectedDurSec: number,
+  targetKbps = 192,
+): Promise<{ url: string; matchedTitle: string } | null> {
+  if (!title.trim() || !expectedDurSec || expectedDurSec <= 0) return null;
+  const { coreTitle, query, cleanArtist } = cleanSearchQuery(title, artist);
+  if (!query) return null;
+  const origLower = `${title} ${artist}`.toLowerCase();
+
+  try {
+    const queryStrict = async (term: string): Promise<{ id: string; title: string } | null> => {
+      const sr = await fetch(
+        `https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&ctx=web6dot0&n=8&q=${encodeURIComponent(term)}`,
+        { signal: AbortSignal.timeout(4500), headers: { 'User-Agent': 'Mozilla/5.0' } },
+      );
+      if (!sr.ok) return null;
+      const sj: any = await sr.json();
+      const list: any[] = Array.isArray(sj?.results) ? sj.results : [];
+      const titleWords = extractWords(coreTitle);
+      if (!titleWords.length) return null;
+
+      let best: any = null;
+      let bestScore = -1;
+      for (const item of list) {
+        const dur = Number(item?.more_info?.duration || item?.duration || 0);
+        if (!dur || Math.abs(dur - expectedDurSec) > 6) continue;
+        const candTitle = String(item?.song || '');
+        const candArtist = `${item?.primary_artists || ''} ${item?.singers || ''}`;
+        const candLower = `${candTitle} ${candArtist}`.toLowerCase();
+        let variantBlocked = false;
+        for (const tag of ['nightcore', 'karaoke', 'cover', '8d', 'slowed', 'instrumental', 'ringtone', 'lofi', 'reverb', 'mashup', 'remix', 'bootleg', 'tribute']) {
+          const tagRe = new RegExp(`\\b${tag}\\b`, 'i');
+          if (tagRe.test(candTitle) && !tagRe.test(origLower)) {
+            variantBlocked = true;
+            break;
+          }
+        }
+        if (variantBlocked) continue;
+
+        const candTitleWords = extractWords(candTitle);
+        const candSet = new Set(candTitleWords);
+        const matched = titleWords.filter((w) => candSet.has(w)).length;
+        const ratio = matched / titleWords.length;
+        if (ratio < 0.85 || candTitleWords.length > titleWords.length + 6) continue;
+
+        let artistMatched = false;
+        if (cleanArtist) {
+          const aWords = extractWords(cleanArtist);
+          if (aWords.length > 0) {
+            artistMatched = aWords.some((w) => candLower.includes(w));
+            if (!artistMatched) continue;
+          }
+        }
+        const sc = ratio + (artistMatched ? 0.5 : 0) - Math.abs(dur - expectedDurSec) * 0.03;
+        if (sc > bestScore) {
+          bestScore = sc;
+          best = item;
+        }
+      }
+      return best?.id ? { id: String(best.id), title: String(best.song || '') } : null;
+    };
+
+    let hit = await queryStrict(query);
+    if (!hit && coreTitle && coreTitle.toLowerCase() !== query.toLowerCase()) {
+      hit = await queryStrict(coreTitle);
+    }
+    if (!hit) return null;
+
+    const dr = await fetch(
+      `https://www.jiosaavn.com/api.php?__call=song.getDetails&_format=json&_marker=0&ctx=web6dot0&pids=${encodeURIComponent(hit.id)}`,
+      { signal: AbortSignal.timeout(4500), headers: { 'User-Agent': 'Mozilla/5.0' } },
+    );
+    if (!dr.ok) return null;
+    const song = (await dr.json())?.songs?.[0];
+    if (!song?.encrypted_media_url) return null;
+    const baseUrl = decryptDesEcb(song.encrypted_media_url);
+    if (!baseUrl.startsWith('http')) return null;
+
+    const suffix = targetKbps >= 256 ? '_320.' : targetKbps >= 160 ? '_160.' : '_96.';
+    for (const u of [baseUrl.replace(/_\d+\./, suffix), baseUrl.replace(/_\d+\./, '_320.'), baseUrl]) {
+      try {
+        const hr = await fetch(u, { method: 'HEAD', signal: AbortSignal.timeout(3000) });
+        if (hr.ok) return { url: u, matchedTitle: hit.title };
+      } catch {}
+    }
+    return { url: baseUrl, matchedTitle: hit.title };
+  } catch {
+    return null;
+  }
+}

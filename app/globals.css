@@ -562,7 +562,7 @@ kbd{display:inline-block;min-width:28px;padding:3px 8px;border:1.5px solid var(-
 .dropzone.has{border-style:solid}
 .toast{position:fixed;left:50%;bottom:calc(var(--bar) + 16px);transform:translateX(-50%);z-index:var(--z-toast);background:var(--bg-3);color:var(--text);padding:12px 22px;border-radius:var(--r-pill);font:500 14px var(--fd);white-space:nowrap;box-shadow:var(--sh-2);border:1px solid var(--line);animation:toast .3s var(--ease) both}
 @keyframes toast{from{opacity:0;transform:translate(-50%,16px)}}
-#yt{position:fixed;width:200px;height:200px;opacity:.01;pointer-events:none;bottom:0;right:0;border:0}
+#yt{position:fixed;left:-9999px;top:-9999px;width:200px;height:200px;opacity:0;z-index:-9999;pointer-events:none;border:0}
 
 /* ---------- Record: vinyl disc, cover label, spindle, tonearm that lowers while playing ---------- */
 .cdp{container-type:inline-size;position:relative;flex:none;width:100%;aspect-ratio:1/1}
@@ -910,7 +910,7 @@ html{zoom:.9}
 .ctxm .dlg-list button{width:100%;min-height:38px;font-size:14.5px}
 .ctxm .dlg-list button.danger{color:var(--danger)}
 /* the YouTube mount point sits in a stable wrapper (React never anchors inserts to #yt, which YouTube replaces) */
-.yt-host{position:fixed;width:0;height:0;overflow:visible;pointer-events:none;bottom:0;right:0}
+.yt-host{position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;overflow:hidden;opacity:0;z-index:-9999;pointer-events:none;clip-path:inset(100%)}
 
 /* ---------- v4 polish ---------- */
 /* logo: a light ring so the dark mark never melts into the dark background */

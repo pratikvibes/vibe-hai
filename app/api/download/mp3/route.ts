@@ -1,4 +1,5 @@
 import { getUserId, json, unauth } from '@/lib/auth';
+import { findJioSaavnStrictAudio } from '@/lib/jiosaavn';
 import { isRapidApiConfigured, iterRapidApiCandidates } from '@/lib/rapidapi';
 
 export const maxDuration = 60;
@@ -30,6 +31,62 @@ function normalizeWorkerUrl(raw?: string): string | null {
   return `https://${trimmed}`;
 }
 
+async function fetchCdnWithRetry(url: string, signal: AbortSignal): Promise<Response | null> {
+  let host = 'cdn';
+  try {
+    host = new URL(url).host;
+  } catch {}
+  const profiles: Record<string, string>[] = [
+    {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      Accept: '*/*',
+    },
+    {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      Accept: '*/*',
+      Referer: `https://${host}/`,
+      Origin: `https://${host}`,
+    },
+    {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      Accept: '*/*',
+      Referer: 'https://ytmp3.cc/',
+      Origin: 'https://ytmp3.cc',
+    },
+  ];
+  const delays = [800, 1500];
+
+  for (let i = 0; i < profiles.length; i++) {
+    try {
+      const cdn = await fetch(url, {
+        redirect: 'follow',
+        headers: profiles[i],
+        signal: AbortSignal.any([signal, AbortSignal.timeout(22000)]),
+      });
+      if (cdn.ok && cdn.body) {
+        const ct = (cdn.headers.get('content-type') || '').toLowerCase();
+        if (!ct.includes('text/html')) return cdn;
+      }
+      if ((cdn.status === 404 || cdn.status === 429 || cdn.status >= 500) && i < profiles.length - 1) {
+        await new Promise((r) => setTimeout(r, delays[i]));
+        continue;
+      }
+      return null;
+    } catch (err: any) {
+      if (err?.name === 'AbortError' && signal.aborted) throw err;
+      if (i < profiles.length - 1) {
+        await new Promise((r) => setTimeout(r, delays[i]));
+        continue;
+      }
+      return null;
+    }
+  }
+  return null;
+}
+
 async function tryRapidApiStream(
   id: string,
   q: string,
@@ -44,40 +101,63 @@ async function tryRapidApiStream(
 
   for await (const step of iterRapidApiCandidates(id, q, dur, signal)) {
     if (!step.result?.url) continue;
-    try {
-      const cdn = await fetch(step.result.url, {
-        redirect: 'follow',
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          Accept: '*/*',
-        },
-        signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
-      });
-      if (!cdn.ok || !cdn.body) continue;
-      const ct = (cdn.headers.get('content-type') || '').toLowerCase();
-      if (ct.includes('text/html')) continue;
+    const cdn = await fetchCdnWithRetry(step.result.url, signal);
+    if (!cdn || !cdn.body) continue;
 
-      const isMp3 = step.result.ext === 'mp3' || ct.includes('audio/mpeg');
-      const headers = new Headers({
-        'Content-Type': isMp3 ? 'audio/mpeg' : cdn.headers.get('content-type') || 'audio/mp4',
-        'Content-Disposition': contentDisposition(`${baseName}.mp3`),
-        'X-Audio-Format': isMp3 ? 'mp3' : 'raw',
-        'X-Download-Mode': isMp3 ? 'worker' : 'fallback',
-        'X-Source': `rapidapi:${step.result.provider}`,
-        'X-Matched-Title': step.result.title || title || id,
-        'Cache-Control': 'no-store',
-      });
-      if (tags === '1' && isMp3) headers.set('X-Needs-Tags', '1');
-      const len = cdn.headers.get('content-length');
-      if (len) headers.set('Content-Length', len);
+    const ct = (cdn.headers.get('content-type') || '').toLowerCase();
+    const isMp3 = step.result.ext === 'mp3' || ct.includes('audio/mpeg');
+    const headers = new Headers({
+      'Content-Type': isMp3 ? 'audio/mpeg' : cdn.headers.get('content-type') || 'audio/mp4',
+      'Content-Disposition': contentDisposition(`${baseName}.mp3`),
+      'X-Audio-Format': isMp3 ? 'mp3' : 'raw',
+      'X-Download-Mode': isMp3 ? 'worker' : 'fallback',
+      'X-Source': `rapidapi:${step.result.provider}`,
+      'X-Matched-Title': step.result.title || title || id,
+      'Cache-Control': 'no-store',
+    });
+    if (tags === '1' && isMp3) headers.set('X-Needs-Tags', '1');
+    const len = cdn.headers.get('content-length');
+    if (len) headers.set('Content-Length', len);
 
-      return new Response(cdn.body, { status: 200, headers });
-    } catch (err: any) {
-      if (err?.name === 'AbortError' && signal.aborted) throw err;
-    }
+    return new Response(cdn.body, { status: 200, headers });
   }
   return null;
+}
+
+async function tryJioSaavnStream(
+  id: string,
+  q: string,
+  dur: number,
+  title: string,
+  artist: string,
+  signal: AbortSignal,
+): Promise<Response | null> {
+  if (process.env.FALLBACK_ALLOWED === '0' || !title || dur <= 0) return null;
+  const hit = await findJioSaavnStrictAudio(title, artist, dur, Number(q) || 192);
+  if (!hit?.url) return null;
+  try {
+    const r = await fetch(hit.url, {
+      redirect: 'follow',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(22000)]),
+    });
+    if (!r.ok || !r.body) return null;
+    const baseName = safeName(title, artist, id);
+    const headers = new Headers({
+      'Content-Type': r.headers.get('content-type') || 'audio/mp4',
+      'Content-Disposition': contentDisposition(`${baseName}.mp3`),
+      'X-Audio-Format': 'raw',
+      'X-Download-Mode': 'fallback',
+      'X-Source': 'jiosaavn',
+      'X-Matched-Title': hit.matchedTitle || title,
+      'Cache-Control': 'no-store',
+    });
+    const len = r.headers.get('content-length');
+    if (len) headers.set('Content-Length', len);
+    return new Response(r.body, { status: 200, headers });
+  } catch (err: any) {
+    if (err?.name === 'AbortError' && signal.aborted) throw err;
+    return null;
+  }
 }
 
 export async function GET(req: Request) {
@@ -92,7 +172,6 @@ export async function GET(req: Request) {
   const artist = (p.get('artist') || '').trim().slice(0, 100);
   const dur = Math.max(0, Math.round(Number(p.get('dur') || p.get('duration') || 0)) || 0);
   const tags = p.get('tags') === '0' ? '0' : '1';
-  const fallback = p.get('fallback') === '1' ? '1' : '0';
 
   if (!VALID_ID.test(id)) {
     return json({ ok: false, code: 'invalid_id', message: 'Invalid song ID', error: 'Invalid song ID' }, 400);
@@ -107,27 +186,35 @@ export async function GET(req: Request) {
     try {
       if (isRapidApiConfigured()) {
         const rapidResp = await tryRapidApiStream(id, q, dur, title, artist, tags, combinedSignal);
-        clearTimeout(timer);
-        if (rapidResp) return rapidResp;
+        if (rapidResp) {
+          clearTimeout(timer);
+          return rapidResp;
+        }
+      }
+      const jioResp = await tryJioSaavnStream(id, q, dur, title, artist, combinedSignal);
+      clearTimeout(timer);
+      if (jioResp) return jioResp;
+
+      if (!isRapidApiConfigured() && (!title || dur <= 0)) {
         return json(
           {
             ok: false,
-            code: 'youtube_failed',
-            message: 'All RapidAPI providers failed for this track.',
-            error: 'All RapidAPI providers failed',
+            code: 'worker_unconfigured',
+            message: 'MP3 worker is not configured on this server.',
+            error: 'MP3_WORKER_URL and RAPIDAPI_KEY are not configured.',
           },
-          502,
+          503,
         );
       }
-      clearTimeout(timer);
+
       return json(
         {
           ok: false,
-          code: 'worker_unconfigured',
-          message: 'MP3 worker is not configured on this server.',
-          error: 'MP3_WORKER_URL and RAPIDAPI_KEY are not configured.',
+          code: 'no_exact_match',
+          message: 'Could not download MP3 from RapidAPI or JioSaavn for this track.',
+          error: 'RapidAPI and JioSaavn failed',
         },
-        503,
+        422,
       );
     } catch (err: any) {
       clearTimeout(timer);
@@ -135,8 +222,8 @@ export async function GET(req: Request) {
         {
           ok: false,
           code: err?.name === 'AbortError' ? 'timeout' : 'youtube_failed',
-          message: 'RapidAPI download failed.',
-          error: err?.message || 'RapidAPI error',
+          message: 'Download failed.',
+          error: err?.message || 'Download error',
         },
         502,
       );
@@ -148,7 +235,6 @@ export async function GET(req: Request) {
     u.searchParams.set('id', id);
     u.searchParams.set('q', q);
     u.searchParams.set('tags', tags);
-    u.searchParams.set('fallback', fallback);
     if (title) u.searchParams.set('title', title);
     if (artist) u.searchParams.set('artist', artist);
     if (dur > 0) u.searchParams.set('dur', String(dur));
@@ -163,11 +249,18 @@ export async function GET(req: Request) {
     });
 
     if (!r.ok || !r.body) {
-      if (r.status >= 500 && isRapidApiConfigured()) {
-        const rapidResp = await tryRapidApiStream(id, q, dur, title, artist, tags, combinedSignal).catch(() => null);
-        if (rapidResp) {
+      if (r.status >= 500) {
+        if (isRapidApiConfigured()) {
+          const rapidResp = await tryRapidApiStream(id, q, dur, title, artist, tags, combinedSignal).catch(() => null);
+          if (rapidResp) {
+            clearTimeout(timer);
+            return rapidResp;
+          }
+        }
+        const jioResp = await tryJioSaavnStream(id, q, dur, title, artist, combinedSignal).catch(() => null);
+        if (jioResp) {
           clearTimeout(timer);
-          return rapidResp;
+          return jioResp;
         }
       }
       const text = await r.text().catch(() => '');
@@ -180,7 +273,7 @@ export async function GET(req: Request) {
           {
             ok: false,
             code: 'youtube_failed',
-            message: 'YouTube blocked this download.',
+            message: 'Could not download MP3 for this track.',
             error: text.slice(0, 200) || 'Worker download failed',
           },
           r.status || 502,
@@ -206,11 +299,18 @@ export async function GET(req: Request) {
 
     return new Response(r.body, { status: 200, headers: outHeaders });
   } catch (err: any) {
-    if (err?.name !== 'AbortError' && isRapidApiConfigured()) {
-      const rapidResp = await tryRapidApiStream(id, q, dur, title, artist, tags, combinedSignal).catch(() => null);
-      if (rapidResp) {
+    if (err?.name !== 'AbortError') {
+      if (isRapidApiConfigured()) {
+        const rapidResp = await tryRapidApiStream(id, q, dur, title, artist, tags, combinedSignal).catch(() => null);
+        if (rapidResp) {
+          clearTimeout(timer);
+          return rapidResp;
+        }
+      }
+      const jioResp = await tryJioSaavnStream(id, q, dur, title, artist, combinedSignal).catch(() => null);
+      if (jioResp) {
         clearTimeout(timer);
-        return rapidResp;
+        return jioResp;
       }
     }
     clearTimeout(timer);

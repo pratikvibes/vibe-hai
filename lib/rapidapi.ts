@@ -1,6 +1,5 @@
 export type RapidProviderId =
   | 'youtube-mp36'
-  | 'youtube-mp3-2025'
   | 'youtube-mp3-audio-video-downloader';
 
 export interface RapidAudioResult {
@@ -22,26 +21,19 @@ export interface RapidAttempt {
 
 const DEFAULT_ORDER: RapidProviderId[] = [
   'youtube-mp36',
-  'youtube-mp3-2025',
   'youtube-mp3-audio-video-downloader',
 ];
 
-const KEY_ENV_MAP: Record<RapidProviderId, string> = {
-  'youtube-mp36': 'RAPIDAPI_KEY_1',
-  'youtube-mp3-2025': 'RAPIDAPI_KEY_2',
-  'youtube-mp3-audio-video-downloader': 'RAPIDAPI_KEY_3',
-};
-
 const HOST_MAP: Record<RapidProviderId, string> = {
   'youtube-mp36': 'youtube-mp36.p.rapidapi.com',
-  'youtube-mp3-2025': 'youtube-mp3-2025.p.rapidapi.com',
   'youtube-mp3-audio-video-downloader': 'youtube-mp3-audio-video-downloader.p.rapidapi.com',
 };
 
 function getProviderKey(id: RapidProviderId): string {
-  const specific = process.env[KEY_ENV_MAP[id]]?.trim();
-  if (specific) return specific;
-  return process.env.RAPIDAPI_KEY?.trim() || '';
+  if (id === 'youtube-mp36') {
+    return (process.env.RAPIDAPI_KEY_1 || process.env.RAPIDAPI_KEY || '').trim();
+  }
+  return (process.env.RAPIDAPI_KEY_3 || process.env.RAPIDAPI_KEY_2 || process.env.RAPIDAPI_KEY || '').trim();
 }
 
 export function getActiveRapidProviders(): RapidProviderId[] {
@@ -267,99 +259,56 @@ async function queryYoutubeMp36(
   return { reason: 'processing_timeout' };
 }
 
-// 2. nguyenmanhict-MuTUtGWD7K / youtube-mp3-2025 -> "Download/Stream M4A (G)"
-async function queryYoutubeMp32025(
+function nikzeferisTiers(q: string): string[] {
+  if (q === '128') return ['low', 'medium'];
+  if (q === '320') return ['high', 'medium', 'low'];
+  return ['medium', 'high', 'low'];
+}
+
+// 2. nikzeferis / youtube-mp3-audio-video-downloader -> "Get Direct URL For Download MP3 file"
+async function queryNikzeferisDownloader(
   id: string,
   q: string,
   key: string,
   signal?: AbortSignal,
 ): Promise<{ result?: RapidAudioResult; reason?: string }> {
-  const host = HOST_MAP['youtube-mp3-2025'];
-  const ytUrl = `https://www.youtube.com/watch?v=${id}`;
-  const candidates = [
-    `https://${host}/download-m4a?id=${encodeURIComponent(id)}`,
-    `https://${host}/download/m4a?id=${encodeURIComponent(id)}`,
-    `https://${host}/download-m4a?url=${encodeURIComponent(ytUrl)}`,
-    `https://${host}/convert?id=${encodeURIComponent(id)}&quality=${encodeURIComponent(`${q}kbps`)}`,
-    `https://${host}/download?id=${encodeURIComponent(id)}`,
-  ];
-
-  let lastReason = 'no_link';
-  for (const url of candidates) {
-    const res = await fetchRapidJsonOrText(url, host, key, 12000, signal);
-    if (!res.ok) {
-      lastReason = res.reason || 'failed';
-      if (res.status === 404) continue;
-      return { reason: lastReason };
-    }
-    const link = extractDirectLink(res.data) || extractDirectLink(res.text);
-    const col = !link ? extractAudioFromCollections(res.data) : null;
-    const finalUrl = link || col?.url;
-    if (finalUrl) {
-      const fmt = String(res.data?.format || col?.ext || '').toLowerCase();
-      const ext: RapidAudioResult['ext'] = fmt.includes('mp3')
-        ? 'mp3'
-        : fmt.includes('m4a') || url.includes('m4a')
-          ? 'm4a'
-          : 'audio';
-      return {
-        result: {
-          provider: 'youtube-mp3-2025',
-          host,
-          url: finalUrl,
-          ext,
-          title: typeof res.data?.title === 'string' ? res.data.title : undefined,
-          durationSec: parseDurationSec(res.data?.duration || res.data?.lengthSeconds),
-        },
-      };
-    }
-    lastReason = res.data?.message || res.data?.error || 'no_link';
-  }
-  return { reason: lastReason };
-}
-
-// 3. nikzeferis / youtube-mp3-audio-video-downloader -> "Get Video Information"
-async function queryNikzeferisDownloader(
-  id: string,
-  key: string,
-  signal?: AbortSignal,
-): Promise<{ result?: RapidAudioResult; reason?: string }> {
   const host = HOST_MAP['youtube-mp3-audio-video-downloader'];
-  const ytUrl = `https://www.youtube.com/watch?v=${id}`;
-  const candidates = [
-    `https://${host}/get_video_info/${encodeURIComponent(id)}`,
-    `https://${host}/get_video_info?id=${encodeURIComponent(id)}`,
-    `https://${host}/get-mp3?id=${encodeURIComponent(id)}`,
-    `https://${host}/${encodeURIComponent(id)}`,
-    `https://${host}/download-mp3?url=${encodeURIComponent(ytUrl)}`,
-  ];
+  const tiers = nikzeferisTiers(q);
+  let lastReason = 'no_link';
 
-  let lastReason = 'no_audio_stream';
-  for (const url of candidates) {
-    const res = await fetchRapidJsonOrText(url, host, key, 12000, signal);
-    if (!res.ok) {
-      lastReason = res.reason || 'failed';
-      if (res.status === 404) continue;
-      return { reason: lastReason };
-    }
+  for (const qualityTier of tiers) {
+    const url = `https://${host}/get_mp3_download_link/${encodeURIComponent(id)}?quality=${encodeURIComponent(qualityTier)}&wait_until_the_file_is_ready=true`;
+    const waits = [1600, 2200, 2800];
+    for (let i = 0; i <= waits.length; i++) {
+      const res = await fetchRapidJsonOrText(url, host, key, 22000, signal);
+      if (!res.ok) {
+        lastReason = res.reason || 'failed';
+        if (res.status === 400 || res.status === 404) break;
+        return { reason: lastReason };
+      }
 
-    const d = res.data?.data || res.data;
-    const direct = extractDirectLink(d) || extractDirectLink(res.text);
-    const col = extractAudioFromCollections(d) || extractAudioFromCollections(res.data);
-    const finalUrl = col?.url || direct;
-    if (finalUrl) {
-      return {
-        result: {
-          provider: 'youtube-mp3-audio-video-downloader',
-          host,
-          url: finalUrl,
-          ext: col?.ext || (finalUrl.includes('.mp3') ? 'mp3' : 'audio'),
-          title: typeof d?.title === 'string' ? d.title : undefined,
-          durationSec: parseDurationSec(d?.duration || d?.lengthSeconds || d?.length_seconds),
-        },
-      };
+      const d = res.data?.data || res.data;
+      const status = String(d?.status || res.data?.status || '').toLowerCase();
+      const finalUrl = extractDirectLink(d) || extractDirectLink(res.data) || extractDirectLink(res.text);
+      if (finalUrl) {
+        return {
+          result: {
+            provider: 'youtube-mp3-audio-video-downloader',
+            host,
+            url: finalUrl,
+            ext: 'mp3',
+            title: typeof d?.title === 'string' ? d.title : undefined,
+            durationSec: parseDurationSec(d?.duration_seconds || d?.duration || d?.lengthSeconds || d?.length_seconds),
+          },
+        };
+      }
+      if ((status === 'processing' || status === 'queued' || d?.ready === false) && i < waits.length) {
+        await sleep(waits[i], signal);
+        continue;
+      }
+      lastReason = d?.message || d?.msg || d?.error || res.data?.message || status || 'no_link';
+      break;
     }
-    lastReason = d?.message || d?.error || 'no_audio_stream';
   }
   return { reason: lastReason };
 }
@@ -379,8 +328,7 @@ export async function* iterRapidApiCandidates(
     let out: { result?: RapidAudioResult; reason?: string } = {};
 
     if (p === 'youtube-mp36') out = await queryYoutubeMp36(id, key, signal);
-    else if (p === 'youtube-mp3-2025') out = await queryYoutubeMp32025(id, q, key, signal);
-    else if (p === 'youtube-mp3-audio-video-downloader') out = await queryNikzeferisDownloader(id, key, signal);
+    else if (p === 'youtube-mp3-audio-video-downloader') out = await queryNikzeferisDownloader(id, q, key, signal);
 
     const ms = Date.now() - t0;
     if (out.result) {

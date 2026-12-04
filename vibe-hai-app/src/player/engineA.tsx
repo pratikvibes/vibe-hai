@@ -111,9 +111,12 @@ export const EngineAHost = React.forwardRef<
 const styles = StyleSheet.create({
   hidden: {
     position: 'absolute',
+    left: -9999,
+    top: -9999,
     width: 1,
     height: 1,
-    opacity: 0.01,
+    opacity: 0,
+    zIndex: -1,
     overflow: 'hidden',
   },
 });

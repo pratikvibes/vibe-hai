@@ -45,13 +45,13 @@ export function mapDownloadError(code?: string, serverMessage?: string): string 
     case 'timeout':
       return 'Conversion took too long. Try again.';
     case 'no_exact_match':
-      return 'No exact match was found on fallback sources.';
+      return 'No exact match was found on JioSaavn.';
     case 'youtube_failed':
-      return 'YouTube blocked this download.';
+      return 'Could not download MP3 for this track.';
     case 'worker_unconfigured':
       return 'MP3 download server is not configured.';
     default:
-      return serverMessage || 'YouTube blocked this download.';
+      return serverMessage || 'Could not download MP3 for this track.';
   }
 }
 
@@ -60,10 +60,6 @@ export function formatSourceName(source?: string | null): string {
   switch (source.toLowerCase()) {
     case 'jiosaavn':
       return 'JioSaavn';
-    case 'audius':
-      return 'Audius';
-    case 'hearthis':
-      return 'HearThis';
     case 'youtube':
       return 'YouTube';
     default:

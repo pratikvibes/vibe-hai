@@ -24,20 +24,17 @@ const FALLBACK_ALLOWED = process.env.FALLBACK_ALLOWED !== '0';
 const JOB_QUEUE_WAIT_MS = 25000;
 const STREAM_TTL_MS = 20 * 60 * 1000;
 
-// RapidAPI YouTube-to-MP3 Priority Chain (1st priority when keys are set: 1 primary + 2 fallbacks)
-const RAPID_ORDER = ['youtube-mp36', 'youtube-mp3-2025', 'youtube-mp3-audio-video-downloader'];
-const RAPID_KEY_ENV = {
-  'youtube-mp36': 'RAPIDAPI_KEY_1',
-  'youtube-mp3-2025': 'RAPIDAPI_KEY_2',
-  'youtube-mp3-audio-video-downloader': 'RAPIDAPI_KEY_3',
-};
+// RapidAPI YouTube-to-MP3 Priority Chain (1st priority when keys are set: youtube-mp36 -> nikzeferis)
+const RAPID_ORDER = ['youtube-mp36', 'youtube-mp3-audio-video-downloader'];
 const RAPID_HOST = {
   'youtube-mp36': 'youtube-mp36.p.rapidapi.com',
-  'youtube-mp3-2025': 'youtube-mp3-2025.p.rapidapi.com',
   'youtube-mp3-audio-video-downloader': 'youtube-mp3-audio-video-downloader.p.rapidapi.com',
 };
 function getRapidKey(id) {
-  return (process.env[RAPID_KEY_ENV[id]] || process.env.RAPIDAPI_KEY || '').trim();
+  if (id === 'youtube-mp36') {
+    return (process.env.RAPIDAPI_KEY_1 || process.env.RAPIDAPI_KEY || '').trim();
+  }
+  return (process.env.RAPIDAPI_KEY_3 || process.env.RAPIDAPI_KEY_2 || process.env.RAPIDAPI_KEY || '').trim();
 }
 function getActiveRapidProviders() {
   const raw = (process.env.RAPIDAPI_PROVIDERS || '').trim();
@@ -407,80 +404,7 @@ async function findJioSaavnStrict(title, artist, expectedDur, qKbps) {
   }
 }
 
-async function findAudiusStrict(title, artist, expectedDur) {
-  if (!title.trim() || !expectedDur || expectedDur <= 0) return null;
-  const { coreTitle, query, cleanArtist } = cleanQuery(title, artist);
-  const origText = `${title} ${artist}`;
-  try {
-    const sr = await fetch(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=vibehai`, {
-      signal: AbortSignal.timeout(4500), headers: { Accept: 'application/json' },
-    });
-    if (!sr.ok) return null;
-    const list = (await sr.json())?.data;
-    if (!Array.isArray(list)) return null;
-    let best = null;
-    let bestScore = -1;
-    for (const item of list.slice(0, 10)) {
-      if (!item?.id || item?.is_streamable === false) continue;
-      const sc = scoreStrictFallback(
-        String(item.title || ''),
-        String(item.user?.name || item.user?.handle || ''),
-        Number(item.duration || 0),
-        expectedDur,
-        coreTitle,
-        cleanArtist,
-        origText,
-      );
-      if (sc > bestScore) {
-        bestScore = sc;
-        best = item;
-      }
-    }
-    if (!best?.id) return null;
-    const streamUrl = `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(String(best.id))}/stream?app_name=vibehai`;
-    const hr = await fetch(streamUrl, { method: 'HEAD', signal: AbortSignal.timeout(3000) });
-    return hr.ok ? { url: streamUrl, source: 'audius', matchedTitle: String(best.title || '') } : null;
-  } catch {
-    return null;
-  }
-}
-
-async function findHearThisStrict(title, artist, expectedDur) {
-  if (!title.trim() || !expectedDur || expectedDur <= 0) return null;
-  const { coreTitle, query, cleanArtist } = cleanQuery(title, artist);
-  const origText = `${title} ${artist}`;
-  try {
-    const sr = await fetch(`https://api-v2.hearthis.at/search/?t=${encodeURIComponent(query)}&count=8`, {
-      signal: AbortSignal.timeout(4500), headers: { Accept: 'application/json' },
-    });
-    if (!sr.ok) return null;
-    const list = await sr.json();
-    if (!Array.isArray(list)) return null;
-    let best = null;
-    let bestScore = -1;
-    for (const item of list) {
-      if (typeof item?.stream_url !== 'string' || !item.stream_url.startsWith('http')) continue;
-      const sc = scoreStrictFallback(
-        String(item.title || ''),
-        String(item.user?.username || item.user?.permalink || ''),
-        Number(item.duration || 0),
-        expectedDur,
-        coreTitle,
-        cleanArtist,
-        origText,
-      );
-      if (sc > bestScore) {
-        bestScore = sc;
-        best = item;
-      }
-    }
-    if (!best?.stream_url) return null;
-    const hr = await fetch(best.stream_url, { method: 'HEAD', signal: AbortSignal.timeout(3000) });
-    return hr.ok ? { url: best.stream_url, source: 'hearthis', matchedTitle: String(best.title || '') } : null;
-  } catch {
-    return null;
-  }
-}
+// Audius and HearThis removed; JioSaavn strict matching is the sole fallback after RapidAPI.
 
 function classifyError(stderr) {
   const s = String(stderr || '');
@@ -887,6 +811,12 @@ async function fetchRapidJsonOrText(url, host, key, timeoutMs, signal) {
   }
 }
 
+function nikzeferisTiers(q) {
+  if (String(q) === '128') return ['low', 'medium'];
+  if (String(q) === '320') return ['high', 'medium', 'low'];
+  return ['medium', 'high', 'low'];
+}
+
 async function queryRapidProvider(provider, id, q, key, signal) {
   const host = RAPID_HOST[provider];
 
@@ -912,72 +842,43 @@ async function queryRapidProvider(provider, id, q, key, signal) {
     return { reason: 'processing_timeout' };
   }
 
-  // 2. nguyenmanhict-MuTUtGWD7K / youtube-mp3-2025 -> "Download/Stream M4A (G)"
-  if (provider === 'youtube-mp3-2025') {
-    const ytUrl = `https://www.youtube.com/watch?v=${id}`;
-    const candidates = [
-      `https://${host}/download-m4a?id=${encodeURIComponent(id)}`,
-      `https://${host}/download/m4a?id=${encodeURIComponent(id)}`,
-      `https://${host}/download-m4a?url=${encodeURIComponent(ytUrl)}`,
-      `https://${host}/convert?id=${encodeURIComponent(id)}&quality=${encodeURIComponent(`${q}kbps`)}`,
-      `https://${host}/download?id=${encodeURIComponent(id)}`,
-    ];
-    let lastReason = 'no_link';
-    for (const url of candidates) {
-      const res = await fetchRapidJsonOrText(url, host, key, 12000, signal);
-      if (!res.ok) {
-        lastReason = res.reason || 'failed';
-        if (res.status === 404) continue;
-        return { reason: lastReason };
-      }
-      const link = extractRapidLink(res.data) || extractRapidLink(res.text);
-      const col = !link ? extractRapidAudioFromCollections(res.data) : null;
-      const finalUrl = link || col?.url;
-      if (finalUrl) {
-        const fmt = String(res.data?.format || col?.ext || '').toLowerCase();
-        const ext = fmt.includes('mp3') ? 'mp3' : (fmt.includes('m4a') || url.includes('m4a')) ? 'm4a' : 'audio';
-        return { result: { provider, host, url: finalUrl, ext, title: res.data?.title, durationSec: parseRapidDurationSec(res.data?.duration || res.data?.lengthSeconds) } };
-      }
-      lastReason = res.data?.message || res.data?.error || 'no_link';
-    }
-    return { reason: lastReason };
-  }
-
-  // 3. nikzeferis / youtube-mp3-audio-video-downloader -> "Get Video Information"
+  // 2. nikzeferis / youtube-mp3-audio-video-downloader -> "Get Direct URL For Download MP3 file"
   if (provider === 'youtube-mp3-audio-video-downloader') {
-    const ytUrl = `https://www.youtube.com/watch?v=${id}`;
-    const candidates = [
-      `https://${host}/get_video_info/${encodeURIComponent(id)}`,
-      `https://${host}/get_video_info?id=${encodeURIComponent(id)}`,
-      `https://${host}/get-mp3?id=${encodeURIComponent(id)}`,
-      `https://${host}/${encodeURIComponent(id)}`,
-      `https://${host}/download-mp3?url=${encodeURIComponent(ytUrl)}`,
-    ];
-    let lastReason = 'no_audio_stream';
-    for (const url of candidates) {
-      const res = await fetchRapidJsonOrText(url, host, key, 12000, signal);
-      if (!res.ok) {
-        lastReason = res.reason || 'failed';
-        if (res.status === 404) continue;
-        return { reason: lastReason };
+    const tiers = nikzeferisTiers(q);
+    let lastReason = 'no_link';
+
+    for (const qualityTier of tiers) {
+      const url = `https://${host}/get_mp3_download_link/${encodeURIComponent(id)}?quality=${encodeURIComponent(qualityTier)}&wait_until_the_file_is_ready=true`;
+      const waits = [1600, 2200, 2800];
+      for (let i = 0; i <= waits.length; i++) {
+        const res = await fetchRapidJsonOrText(url, host, key, 22000, signal);
+        if (!res.ok) {
+          lastReason = res.reason || 'failed';
+          if (res.status === 400 || res.status === 404) break;
+          return { reason: lastReason };
+        }
+        const d = res.data?.data || res.data;
+        const status = String(d?.status || res.data?.status || '').toLowerCase();
+        const finalUrl = extractRapidLink(d) || extractRapidLink(res.data) || extractRapidLink(res.text);
+        if (finalUrl) {
+          return {
+            result: {
+              provider,
+              host,
+              url: finalUrl,
+              ext: 'mp3',
+              title: typeof d?.title === 'string' ? d.title : undefined,
+              durationSec: parseRapidDurationSec(d?.duration_seconds || d?.duration || d?.lengthSeconds || d?.length_seconds),
+            },
+          };
+        }
+        if ((status === 'processing' || status === 'queued' || d?.ready === false) && i < waits.length) {
+          await rapidSleep(waits[i], signal);
+          continue;
+        }
+        lastReason = d?.message || d?.msg || d?.error || res.data?.message || status || 'no_link';
+        break;
       }
-      const d = res.data?.data || res.data;
-      const direct = extractRapidLink(d) || extractRapidLink(res.text);
-      const col = extractRapidAudioFromCollections(d) || extractRapidAudioFromCollections(res.data);
-      const finalUrl = col?.url || direct;
-      if (finalUrl) {
-        return {
-          result: {
-            provider,
-            host,
-            url: finalUrl,
-            ext: col?.ext || (finalUrl.includes('.mp3') ? 'mp3' : 'audio'),
-            title: d?.title,
-            durationSec: parseRapidDurationSec(d?.duration || d?.lengthSeconds || d?.length_seconds),
-          },
-        };
-      }
-      lastReason = d?.message || d?.error || 'no_audio_stream';
     }
     return { reason: lastReason };
   }
@@ -986,27 +887,72 @@ async function queryRapidProvider(provider, id, q, key, signal) {
 }
 
 async function downloadUrlToTempFile(url, destPath, timeoutMs, signal) {
-  try {
-    const sig = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
-    const r = await fetch(url, {
-      redirect: 'follow',
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        Accept: '*/*',
-      },
-      signal: sig,
-    });
-    if (!r.ok) return { ok: false, error: `CDN HTTP ${r.status}` };
-    const ct = (r.headers.get('content-type') || '').toLowerCase();
-    if (ct.includes('text/html')) return { ok: false, error: 'CDN returned HTML instead of audio' };
-    const buf = Buffer.from(await r.arrayBuffer());
-    if (buf.length < 4096) return { ok: false, error: `Audio payload too small (${buf.length}B)` };
-    writeFileSync(destPath, buf);
-    return { ok: true, size: buf.length };
-  } catch (err) {
-    if (err?.name === 'AbortError' && signal?.aborted) return { ok: false, aborted: true, error: 'Client closed' };
-    return { ok: false, error: err?.name === 'TimeoutError' ? 'CDN fetch timed out' : err?.message || 'CDN fetch failed' };
+  let host = 'cdn';
+  try { host = new URL(url).host; } catch {}
+
+  const headerProfiles = [
+    {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      Accept: '*/*',
+    },
+    {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      Accept: '*/*',
+      Referer: `https://${host}/`,
+      Origin: `https://${host}`,
+    },
+    {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      Accept: '*/*',
+      Referer: 'https://ytmp3.cc/',
+      Origin: 'https://ytmp3.cc',
+    },
+  ];
+  const retryDelays = [900, 1800];
+  let lastErrorMsg = 'CDN fetch failed';
+
+  for (let attempt = 0; attempt < headerProfiles.length; attempt++) {
+    try {
+      const sig = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
+      const r = await fetch(url, {
+        redirect: 'follow',
+        headers: headerProfiles[attempt],
+        signal: sig,
+      });
+      if (!r.ok) {
+        lastErrorMsg = `CDN HTTP ${r.status} (${host})`;
+        if ((r.status === 404 || r.status === 429 || r.status >= 500) && attempt < headerProfiles.length - 1) {
+          await rapidSleep(retryDelays[attempt], signal);
+          continue;
+        }
+        return { ok: false, status: r.status, error: lastErrorMsg };
+      }
+      const ct = (r.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('text/html')) {
+        lastErrorMsg = `CDN returned HTML instead of audio (${host})`;
+        if (attempt < headerProfiles.length - 1) {
+          await rapidSleep(retryDelays[attempt], signal);
+          continue;
+        }
+        return { ok: false, error: lastErrorMsg };
+      }
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length < 4096) return { ok: false, error: `Audio payload too small (${buf.length}B)` };
+      writeFileSync(destPath, buf);
+      return { ok: true, size: buf.length };
+    } catch (err) {
+      if (err?.name === 'AbortError' && signal?.aborted) return { ok: false, aborted: true, error: 'Client closed' };
+      lastErrorMsg = err?.name === 'TimeoutError' ? `CDN fetch timed out (${host})` : err?.message || 'CDN fetch failed';
+      if (attempt < headerProfiles.length - 1) {
+        try { await rapidSleep(retryDelays[attempt], signal); } catch {
+          return { ok: false, aborted: true, error: 'Client closed' };
+        }
+        continue;
+      }
+      return { ok: false, error: lastErrorMsg };
+    }
   }
+  return { ok: false, error: lastErrorMsg };
 }
 
 function getYoutubeStrategies() {
@@ -1151,52 +1097,11 @@ app.post('/admin/update-ytdlp', async (req, res) => {
   res.status(result.ok ? 200 : 500).json(result);
 });
 
-// Phase A0: Diagnostic endpoint (metadata-only across strategies, never returns audio)
+// Diagnostic endpoint (RapidAPI providers + optional JioSaavn check; skips slow yt-dlp by default)
 app.get('/diag', async (req, res) => {
   if (!checkBearer(req)) return res.status(401).json({ ok: false, error: 'Unauthorized' });
   const id = String(req.query.id || '').trim();
   if (!VALID_ID.test(id)) return res.status(400).json({ ok: false, error: 'Invalid video id' });
-
-  const ytUrl = `https://www.youtube.com/watch?v=${id}`;
-  const strategies = getYoutubeStrategies();
-  const results = [];
-
-  for (const st of strategies) {
-    const t0 = Date.now();
-    const args = [
-      '--dump-single-json',
-      '--no-download',
-      '--no-playlist',
-      '--geo-bypass',
-      '--force-ipv4',
-      '--socket-timeout', '15',
-      ...st.args,
-    ];
-    if (cookiesPath && st.useCookies) args.push('--cookies', cookiesPath);
-    args.push(ytUrl);
-
-    const r = await execCapture('yt-dlp', args, st.timeoutMs);
-    const ms = Date.now() - t0;
-    let parsed = null;
-    if (r.code === 0 && r.stdout.trim()) {
-      try { parsed = JSON.parse(r.stdout); } catch {}
-    }
-    const audioFormats = Array.isArray(parsed?.formats)
-      ? parsed.formats.filter((f) => f?.acodec && f.acodec !== 'none').length
-      : 0;
-    const code = r.code === 0 && parsed ? 'ok' : r.timedOut ? 'timeout' : classifyError(r.stderr);
-    results.push({
-      strategy: st.name,
-      label: st.label,
-      ok: r.code === 0 && !!parsed,
-      code,
-      ms,
-      title: parsed?.title || null,
-      duration: parsed?.duration || null,
-      audioFormats,
-      stderr: r.code === 0 ? '' : r.stderr.trim().slice(-500),
-    });
-  }
 
   const rapidResults = [];
   for (const rp of getActiveRapidProviders()) {
@@ -1214,13 +1119,10 @@ app.get('/diag', async (req, res) => {
   }
 
   res.status(200).json({
-    ok: rapidResults.some((r) => r.ok) || results.some((r) => r.ok),
+    ok: rapidResults.some((r) => r.ok),
     id,
     rapidapi: rapidResults,
-    ytdlp: ytdlpVersion,
-    pot: potReady,
-    cookies: !!cookiesPath,
-    results,
+    jiosaavnEnabled: FALLBACK_ALLOWED,
   });
 });
 
@@ -1277,18 +1179,17 @@ app.get('/mp3', async (req, res) => {
   };
 
   try {
-    console.log(`[worker] GET /mp3 id=${id} q=${q}k dur=${dur}s fallback=${fallbackReq ? 1 : 0} pot=${potReady} active=${activeJobs}/${MAX_JOBS}`);
+    console.log(`[worker] GET /mp3 id=${id} q=${q}k dur=${dur}s jiosaavn=${FALLBACK_ALLOWED} active=${activeJobs}/${MAX_JOBS}`);
 
     const coverPromise = skipTags ? Promise.resolve(false) : fetchCoverToFile(id, coverPath);
     hasCover = await coverPromise;
 
-    const ytUrl = `https://www.youtube.com/watch?v=${id}`;
     const tried = [];
-    let lastCode = 'unknown';
-    let lastDetail = 'Extraction failed';
-    let lastStrategy = 'R1';
+    let lastCode = 'youtube_failed';
+    let lastDetail = 'RapidAPI extraction failed';
+    let lastStrategy = 'rapidapi';
 
-    // Priority 1: RapidAPI YouTube-to-MP3 chain (1 primary + 4 fallbacks)
+    // Priority 1: RapidAPI YouTube-to-MP3 chain (youtube-mp36 -> nikzeferis)
     const rapidProviders = getActiveRapidProviders();
     for (const rp of rapidProviders) {
       if (clientCtl.signal.aborted) {
@@ -1298,158 +1199,110 @@ app.get('/mp3', async (req, res) => {
       const label = `rapidapi:${rp}`;
       tried.push(label);
       lastStrategy = label;
-      const qr = await queryRapidProvider(rp, id, q, getRapidKey(rp), clientCtl.signal).catch((e) => {
-        if (e?.name === 'AbortError') return { aborted: true };
-        return { reason: e?.message || 'rapidapi_error' };
-      });
-      if (qr.aborted || clientCtl.signal.aborted) {
-        cleanupTemp();
-        return;
-      }
-      if (!qr.result?.url) {
-        lastDetail = `${rp}: ${qr.reason || 'no_link'}`;
-        console.warn(`[worker] RapidAPI ${rp} failed id=${id}: ${lastDetail}`);
-        continue;
-      }
-      if (dur > 0 && qr.result.durationSec && Math.abs(qr.result.durationSec - dur) > 15) {
-        lastDetail = `${rp}: duration_mismatch(${qr.result.durationSec}s vs ${dur}s)`;
-        console.warn(`[worker] RapidAPI ${rp} rejected id=${id}: ${lastDetail}`);
-        continue;
-      }
 
-      const rapidRawPath = join(tmpdir(), `vh-rapid-${id}-${jobId}.${qr.result.ext || 'audio'}`);
-      const dl = await downloadUrlToTempFile(qr.result.url, rapidRawPath, 22000, clientCtl.signal);
-      if (dl.aborted || clientCtl.signal.aborted) {
-        try { if (existsSync(rapidRawPath)) unlinkSync(rapidRawPath); } catch {}
-        cleanupTemp();
-        return;
-      }
-      if (!dl.ok) {
-        try { if (existsSync(rapidRawPath)) unlinkSync(rapidRawPath); } catch {}
-        lastDetail = `${rp}: ${dl.error}`;
-        console.warn(`[worker] RapidAPI ${rp} CDN fetch failed id=${id}: ${dl.error}`);
-        continue;
-      }
-
-      const conv = await runUrlToMp3File(
-        rapidRawPath,
-        outPath,
-        hasCover ? coverPath : '',
-        q,
-        title,
-        artist,
-        skipTags,
-        22000,
-        clientCtl.signal,
-      );
-      try { if (existsSync(rapidRawPath)) unlinkSync(rapidRawPath); } catch {}
-
-      if (conv.aborted) {
-        cleanupTemp();
-        return;
-      }
-      if (conv.ok) {
-        lastOk = { id, strategy: label, source: label, bytes: conv.size, at: new Date().toISOString() };
-        console.log(`[worker] Streamed ${label} id=${id} bytes=${conv.size}`);
-        const baseName = safeName(title, artist, id);
-        sendFileAndCleanup(req, res, outPath, conv.size, [outPath, hasCover ? coverPath : ''], {
-          'Content-Type': 'audio/mpeg',
-          'Content-Disposition': contentDisposition(`${baseName}.mp3`),
-          'X-Audio-Format': 'mp3',
-          'X-Download-Mode': 'worker',
-          'X-Source': label,
-          'X-Matched-Title': qr.result.title || title || id,
-          'Cache-Control': 'no-store',
+      const maxProviderPass = rp === 'youtube-mp36' ? 2 : 1;
+      let handled = false;
+      for (let pass = 0; pass < maxProviderPass; pass++) {
+        if (pass > 0) {
+          try { await rapidSleep(1100, clientCtl.signal); } catch {
+            cleanupTemp();
+            return;
+          }
+        }
+        const qr = await queryRapidProvider(rp, id, q, getRapidKey(rp), clientCtl.signal).catch((e) => {
+          if (e?.name === 'AbortError') return { aborted: true };
+          return { reason: e?.message || 'rapidapi_error' };
         });
-        return;
-      }
-      lastDetail = `${rp}: ${conv.error || 'ffmpeg_failed'}`;
-      console.warn(`[worker] RapidAPI ${rp} encode failed id=${id}: ${conv.error}`);
-      try { if (existsSync(outPath)) unlinkSync(outPath); } catch {}
-    }
-
-    // Priority 2: Direct yt-dlp YouTube strategies (S1 -> S2 -> S3)
-    const strategies = getYoutubeStrategies();
-    for (const st of strategies) {
-      if (clientCtl.signal.aborted) {
-        cleanupTemp();
-        return;
-      }
-      tried.push(st.name);
-      lastStrategy = st.name;
-      const r = await runYtdlpStrategyToMp3File(
-        ytUrl,
-        outPath,
-        hasCover ? coverPath : '',
-        q,
-        title,
-        artist,
-        skipTags,
-        st.args,
-        st.useCookies,
-        st.timeoutMs,
-        clientCtl.signal,
-      );
-      if (r.aborted) {
-        cleanupTemp();
-        return;
-      }
-      if (r.ok) {
-        lastOk = { id, strategy: st.name, source: 'youtube', bytes: r.size, at: new Date().toISOString() };
-        console.log(`[worker] Streamed YouTube (${st.name}) id=${id} bytes=${r.size}`);
-        const baseName = safeName(title, artist, id);
-        sendFileAndCleanup(req, res, outPath, r.size, [outPath, hasCover ? coverPath : ''], {
-          'Content-Type': 'audio/mpeg',
-          'Content-Disposition': contentDisposition(`${baseName}.mp3`),
-          'X-Audio-Format': 'mp3',
-          'X-Download-Mode': 'worker',
-          'X-Source': 'youtube',
-          'X-Matched-Title': title || id,
-          'Cache-Control': 'no-store',
-        });
-        return;
-      }
-      lastCode = r.code || 'unknown';
-      lastDetail = r.error || 'Strategy failed';
-      console.warn(`[worker] ${st.name} (${st.label}) failed id=${id} code=${lastCode}: ${lastDetail.slice(0, 180)}`);
-      try { if (existsSync(outPath)) unlinkSync(outPath); } catch {}
-    }
-
-    // Opt-in strict fallback (ONLY when fallback=1 is passed AND title + dur > 0 are known)
-    if (fallbackReq && FALLBACK_ALLOWED && title) {
-      if (dur <= 0) {
-        cleanupTemp();
-        lastError = { id, code: 'no_exact_match', message: 'Missing track duration for strict fallback', strategy: 'fallback', at: new Date().toISOString() };
-        return res.status(422).json({
-          ok: false,
-          code: 'no_exact_match',
-          message: friendlyMessage('no_exact_match'),
-          detail: 'Duration is required for closest-match verification',
-          tried,
-        });
-      }
-
-      const candidates = [
-        await findJioSaavnStrict(title, artist, dur, q),
-        await findAudiusStrict(title, artist, dur),
-        await findHearThisStrict(title, artist, dur),
-      ].filter(Boolean);
-
-      for (const cand of candidates) {
-        if (clientCtl.signal.aborted) {
+        if (qr.aborted || clientCtl.signal.aborted) {
           cleanupTemp();
           return;
         }
-        tried.push(cand.source);
-        const r = await runUrlToMp3File(
-          cand.url,
+        if (!qr.result?.url) {
+          lastDetail = `${rp}: ${qr.reason || 'no_link'}`;
+          console.warn(`[worker] RapidAPI ${rp} failed id=${id}: ${lastDetail}`);
+          break;
+        }
+        if (dur > 0 && qr.result.durationSec && Math.abs(qr.result.durationSec - dur) > 15) {
+          lastDetail = `${rp}: duration_mismatch(${qr.result.durationSec}s vs ${dur}s)`;
+          console.warn(`[worker] RapidAPI ${rp} rejected id=${id}: ${lastDetail}`);
+          break;
+        }
+
+        const rapidRawPath = join(tmpdir(), `vh-rapid-${id}-${jobId}.${qr.result.ext || 'audio'}`);
+        const dl = await downloadUrlToTempFile(qr.result.url, rapidRawPath, 22000, clientCtl.signal);
+        if (dl.aborted || clientCtl.signal.aborted) {
+          try { if (existsSync(rapidRawPath)) unlinkSync(rapidRawPath); } catch {}
+          cleanupTemp();
+          return;
+        }
+        if (!dl.ok) {
+          try { if (existsSync(rapidRawPath)) unlinkSync(rapidRawPath); } catch {}
+          lastDetail = `${rp}: ${dl.error}`;
+          console.warn(`[worker] RapidAPI ${rp} CDN fetch failed id=${id} (pass ${pass + 1}/${maxProviderPass}): ${dl.error}`);
+          if (dl.status === 404 && pass + 1 < maxProviderPass) continue;
+          break;
+        }
+
+        const conv = await runUrlToMp3File(
+          rapidRawPath,
           outPath,
           hasCover ? coverPath : '',
           q,
           title,
           artist,
           skipTags,
-          20000,
+          25000,
+          clientCtl.signal,
+        );
+        try { if (existsSync(rapidRawPath)) unlinkSync(rapidRawPath); } catch {}
+
+        if (conv.aborted) {
+          cleanupTemp();
+          return;
+        }
+        if (conv.ok) {
+          lastOk = { id, strategy: label, source: label, bytes: conv.size, at: new Date().toISOString() };
+          console.log(`[worker] Streamed ${label} id=${id} bytes=${conv.size}`);
+          const baseName = safeName(title, artist, id);
+          sendFileAndCleanup(req, res, outPath, conv.size, [outPath, hasCover ? coverPath : ''], {
+            'Content-Type': 'audio/mpeg',
+            'Content-Disposition': contentDisposition(`${baseName}.mp3`),
+            'X-Audio-Format': 'mp3',
+            'X-Download-Mode': 'worker',
+            'X-Source': label,
+            'X-Matched-Title': qr.result.title || title || id,
+            'Cache-Control': 'no-store',
+          });
+          handled = true;
+          return;
+        }
+        lastDetail = `${rp}: ${conv.error || 'ffmpeg_failed'}`;
+        console.warn(`[worker] RapidAPI ${rp} encode failed id=${id}: ${conv.error}`);
+        try { if (existsSync(outPath)) unlinkSync(outPath); } catch {}
+        break;
+      }
+      if (handled) return;
+    }
+
+    // Priority 2: Automatic strict JioSaavn fallback (yt-dlp, Audius, and HearThis removed)
+    if (FALLBACK_ALLOWED && title && dur > 0) {
+      if (clientCtl.signal.aborted) {
+        cleanupTemp();
+        return;
+      }
+      tried.push('jiosaavn');
+      lastStrategy = 'jiosaavn';
+      const jio = await findJioSaavnStrict(title, artist, dur, q);
+      if (jio?.url) {
+        const r = await runUrlToMp3File(
+          jio.url,
+          outPath,
+          hasCover ? coverPath : '',
+          q,
+          title,
+          artist,
+          skipTags,
+          22000,
           clientCtl.signal,
         );
         if (r.aborted) {
@@ -1457,38 +1310,33 @@ app.get('/mp3', async (req, res) => {
           return;
         }
         if (r.ok) {
-          lastOk = { id, strategy: cand.source, source: cand.source, bytes: r.size, at: new Date().toISOString() };
-          console.log(`[worker] Streamed ${cand.source} id=${id} matched="${cand.matchedTitle}" bytes=${r.size}`);
+          lastOk = { id, strategy: 'jiosaavn', source: 'jiosaavn', bytes: r.size, at: new Date().toISOString() };
+          console.log(`[worker] Streamed jiosaavn id=${id} matched="${jio.matchedTitle}" bytes=${r.size}`);
           const baseName = safeName(title, artist, id);
           sendFileAndCleanup(req, res, outPath, r.size, [outPath, hasCover ? coverPath : ''], {
             'Content-Type': 'audio/mpeg',
             'Content-Disposition': contentDisposition(`${baseName}.mp3`),
             'X-Audio-Format': 'mp3',
             'X-Download-Mode': 'worker',
-            'X-Source': cand.source,
-            'X-Matched-Title': cand.matchedTitle || title,
+            'X-Source': 'jiosaavn',
+            'X-Matched-Title': jio.matchedTitle || title,
             'Cache-Control': 'no-store',
           });
           return;
         }
+        lastDetail = `jiosaavn: ${r.error || 'ffmpeg_failed'}`;
+        console.warn(`[worker] JioSaavn encode failed id=${id}: ${r.error}`);
         try { if (existsSync(outPath)) unlinkSync(outPath); } catch {}
+      } else {
+        lastCode = 'no_exact_match';
+        lastDetail = `${lastDetail}; JioSaavn found no exact match`;
+        console.log(`[worker] JioSaavn found no strict match id=${id}`);
       }
-
-      cleanupTemp();
-      lastError = { id, code: 'no_exact_match', message: 'No strict fallback candidate matched', strategy: 'fallback', at: new Date().toISOString() };
-      return res.status(422).json({
-        ok: false,
-        code: 'no_exact_match',
-        message: friendlyMessage('no_exact_match'),
-        detail: 'Strict title, artist, and ±6s duration checks rejected all candidates.',
-        tried,
-      });
     }
 
     cleanupTemp();
-    const canFallback = Boolean(FALLBACK_ALLOWED && title && dur > 0);
     const outCode = lastCode === 'unknown' ? 'youtube_failed' : lastCode;
-    const status = outCode === 'rate_limited' ? 429 : 502;
+    const status = outCode === 'rate_limited' ? 429 : outCode === 'no_exact_match' ? 422 : 502;
     lastError = { id, code: outCode, message: lastDetail.slice(0, 200), strategy: lastStrategy, at: new Date().toISOString() };
     return res.status(status).json({
       ok: false,
@@ -1496,7 +1344,6 @@ app.get('/mp3', async (req, res) => {
       message: friendlyMessage(outCode),
       detail: lastDetail.slice(0, 260),
       tried,
-      ...(canFallback ? { canFallback: true } : {}),
       ...(outCode === 'rate_limited' ? { retryAfter: 10 } : {}),
     });
   } catch (err) {

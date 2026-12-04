@@ -26,8 +26,6 @@ export interface DlTask {
   progress: number;
   error?: string;
   errorCode?: string;
-  canFallback?: boolean;
-  fallbackUsed?: boolean;
   matchedSource?: string;
   matchedTitle?: string;
 }
@@ -119,7 +117,7 @@ export function useDownloadManager(say: (msg: string) => void) {
       aborts.current.set(key, ctl);
 
       setTasks((prev) => [
-        { key, track, bitrate: kbps, embedTags: tags, fallbackUsed: fallback, status: 'resolving', progress: 4 },
+        { key, track, bitrate: kbps, embedTags: tags, status: 'resolving', progress: 4 },
         ...prev.slice(0, 29),
       ]);
 
@@ -130,12 +128,12 @@ export function useDownloadManager(say: (msg: string) => void) {
           tags,
           (pct, stage) => updateTask(key, { status: stage, progress: pct }),
           ctl.signal,
-          { fallback },
+          { fallback: false },
         );
         const savedPath = await triggerBrowserSave(blob, filename, (pct) =>
           updateTask(key, { status: 'saving', progress: pct }),
         );
-        const isMatchedFallback = matchedSource && matchedSource !== 'youtube';
+        const isMatchedFallback = matchedSource && matchedSource !== 'youtube' && !matchedSource.startsWith('rapidapi:');
         updateTask(key, {
           status: 'done',
           progress: 100,
@@ -154,7 +152,6 @@ export function useDownloadManager(say: (msg: string) => void) {
             status: 'error',
             error: e?.message || 'Download failed',
             errorCode: e?.code,
-            canFallback: !!e?.canFallback,
           });
           say(e?.message || 'Could not download MP3');
         }
@@ -225,7 +222,7 @@ export function useDownloadManager(say: (msg: string) => void) {
             await new Promise((r) => setTimeout(r, 200));
           }
           done++;
-          const isMatchedFallback = matchedSource && matchedSource !== 'youtube';
+          const isMatchedFallback = matchedSource && matchedSource !== 'youtube' && !matchedSource.startsWith('rapidapi:');
           updateTask(key, {
             status: 'done',
             progress: 100,
@@ -241,7 +238,6 @@ export function useDownloadManager(say: (msg: string) => void) {
             status: 'error',
             error: e?.message || 'Failed',
             errorCode: e?.code,
-            canFallback: !!e?.canFallback,
           });
         } finally {
           aborts.current.delete(key);
@@ -356,15 +352,7 @@ export function useDownloadManager(say: (msg: string) => void) {
   const retryTask = useCallback(
     (task: DlTask) => {
       setTasks((prev) => prev.filter((t) => t.key !== task.key));
-      startSongDownload(task.track, task.bitrate, task.embedTags, !!task.fallbackUsed);
-    },
-    [startSongDownload],
-  );
-
-  const tryClosestMatch = useCallback(
-    (task: DlTask) => {
-      setTasks((prev) => prev.filter((t) => t.key !== task.key));
-      startSongDownload(task.track, task.bitrate, task.embedTags, true);
+      startSongDownload(task.track, task.bitrate, task.embedTags);
     },
     [startSongDownload],
   );
@@ -435,7 +423,6 @@ export function useDownloadManager(say: (msg: string) => void) {
     cancelBatch,
     cancelTask,
     retryTask,
-    tryClosestMatch,
     clearCompleted,
     dlState,
   };
@@ -528,7 +515,6 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
     cancelBatch,
     cancelTask,
     retryTask,
-    tryClosestMatch,
     clearCompleted,
   } = mgr;
 
@@ -900,11 +886,6 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
                         <button type="button" className="btn sm" onClick={() => retryTask(t)}>
                           Retry
                         </button>
-                        {t.status === 'error' && t.canFallback && (
-                          <button type="button" className="btn sm solid" onClick={() => tryClosestMatch(t)}>
-                            Use closest match
-                          </button>
-                        )}
                       </div>
                     ) : (
                       <span className="dl-done-ic" aria-label="Saved">

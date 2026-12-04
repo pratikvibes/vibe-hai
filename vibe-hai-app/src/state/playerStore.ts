@@ -173,7 +173,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     autoBusy: false,
     ctxName: '',
     vol: 80,
-    engineMode: 'stream',
+    engineMode: 'iframe',
     lyr: null,
     offset: 0,
     lyricsLoading: false,

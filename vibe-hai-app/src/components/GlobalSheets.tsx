@@ -307,11 +307,6 @@ export function GlobalSheets() {
                       <Pressable style={styles.miniBtn} onPress={() => retryTask(t.id, false)}>
                         <Text style={styles.miniBtnTxt}>Retry</Text>
                       </Pressable>
-                      {t.canFallback && (
-                        <Pressable style={[styles.miniBtn, styles.miniBtnAccent]} onPress={() => retryTask(t.id, true)}>
-                          <Text style={styles.miniBtnAccentTxt}>Use closest match</Text>
-                        </Pressable>
-                      )}
                     </View>
                   )}
                 </View>
