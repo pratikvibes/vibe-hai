@@ -344,7 +344,7 @@ button.av:hover,a.av:hover{transform:scale(1.06)}
 .empty p{color:var(--text-2);max-width:44ch;margin-bottom:14px}
 
 /* ---------- bottom player bar ---------- */
-.pbar{grid-column:1/-1;grid-row:3;display:grid;grid-template-columns:minmax(0,30%) minmax(0,1fr) minmax(0,30%);align-items:center;gap:16px;padding:0 8px;background:var(--bg-1);border-top:1px solid var(--line);margin:0 -8px -8px;padding:0 16px}
+.pbar{position:relative;z-index:var(--z-bar);grid-column:1/-1;grid-row:3;display:grid;grid-template-columns:minmax(0,30%) minmax(0,1fr) minmax(0,30%);align-items:center;gap:16px;padding:0 8px;background:var(--bg-1);border-top:1px solid var(--line);margin:0 -8px -8px;padding:0 16px}
 .pl{display:flex;align-items:center;gap:14px;min-width:0}
 .pl img{width:56px;height:56px;object-fit:cover;flex:none;animation:fade .5s both}
 .pl .info b{font-size:14.5px}
@@ -353,7 +353,9 @@ button.av:hover,a.av:hover{transform:scale(1.06)}
 .pl-exp{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.55);color:var(--text);opacity:0;transition:opacity var(--d-base);z-index:2}
 .pl-cover:hover .pl-exp,.pl-cover:focus-visible .pl-exp{opacity:1}
 .pc{display:grid;gap:6px;justify-items:center;width:100%;max-width:722px;margin:0 auto}
-.pr{display:flex;align-items:center;justify-content:flex-end;gap:2px}
+.pr{display:flex;align-items:center;justify-content:flex-end;gap:2px;min-width:0;flex-wrap:nowrap}
+.pr .vol{flex:0 1 96px;min-width:48px}
+.pr .ib{flex:none}
 .ctl{display:flex;align-items:center;justify-content:center;gap:12px}
 .cb{position:relative;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:var(--text-2);transition:color var(--d-base),background var(--d-fast),transform var(--d-fast) var(--ease)}
 .cb:hover{color:var(--text);background:var(--bg-3);transform:scale(1.04)}
@@ -1221,3 +1223,8 @@ body.is-sorting{-webkit-user-select:none;user-select:none}
 .dlg-list button .cv{width:40px;height:40px;border-radius:var(--r-xs)}
 .dlg-list button .cv .ini{font-size:17px}
 .dlg-list button:disabled{opacity:.5}
+/* phone: bottom sheets always span the full screen width (the later .dialog.wide width rule used to win and left a gap on the right) */
+@media (max-width:599.98px){
+  .dialog,.dialog.wide,.dialog.sm{left:0!important;right:0!important;width:100%!important;max-width:none}
+  .dialog.wide .sh-h{margin:14px 0 4px}
+}

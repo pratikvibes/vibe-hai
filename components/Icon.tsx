@@ -31,7 +31,7 @@ const P: Record<string, ReactNode> = {
   vol: <><path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z" /><path d="M15.5 9a4 4 0 010 6M18 6.5a8 8 0 010 11" /></>,
   mute: <><path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z" /><path d="M16 9.5l5 5M21 9.5l-5 5" /></>,
   mic: <><circle cx="15.5" cy="8.5" r="3.8" /><rect x="7.5" y="9" width="4.6" height="11" rx="2.3" transform="rotate(45 9.8 14.5)" /></>,
-  nowview: <><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="M14.5 4.5v15" /><path d="M17.5 9h-.01" /></>,
+  nowview: <><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="M14.5 4.5v15" /><path d="M17 9h.5M17 12h.5M17 15h.5" /></>,
   full: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
   check: <><circle cx="12" cy="12" r="9" fill="currentColor" stroke="none" /><path d="M7.8 12.3l2.9 2.9 5.5-5.8" stroke="var(--accent-ink)" /></>,
   clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>,
