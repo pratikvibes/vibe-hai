@@ -1,5 +1,5 @@
 'use client';
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import ShellSkeleton from './Skeletons';
 import { createKeepAlive } from '@/lib/keepalive';
@@ -89,7 +89,13 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   const [queue, setQueue] = useState<T[]>([]); const [idx, setIdx] = useState(0);
   const [playing, setPlaying] = useState(false); const [cur, setCur] = useState(0); const [dur, setDur] = useState(0);
   const [shuffle, setShuffle] = useState(false); const [repeat, setRepeat] = useState<'off' | 'all' | 'one'>('off'); const [inList, setInList] = useState(false); // inList: playing from a playlist / Liked Songs
-  const [likes, setLikes] = useState<T[]>([]); const [lists, setLists] = useState<any[]>([]); const [open, setOpen] = useState<any>(null);
+  const [likes, setLikes] = useState<T[]>([]); const [rawLists, setLists] = useState<any[]>([]); const [open, setOpen] = useState<any>(null);
+  // the playlist you have open is the freshest truth about its own cover, count and length, so the sidebar and the home tiles
+  // borrow it: the small picture can never differ from the big one inside
+  const lists = useMemo(() => (!open || open.error || !Array.isArray(open.tracks) ? rawLists : rawLists.map((p: any) => p.id !== open.id ? p : {
+    ...p, name: open.name, cover: open.cover ?? null, first_thumb: open.tracks[0]?.thumb ?? null, count: open.tracks.length,
+    secs: open.tracks.reduce((a: number, t: any) => a + (t.duration || 0), 0),
+  })), [rawLists, open]);
   const [pick, setPick] = useState<T | null>(null); const [edit, setEdit] = useState<any>(null); const [del, setDel] = useState<any>(null); const [lm, setLm] = useState(false);
   const [menu, setMenu] = useState<{ t: T; i: number; ctx: Ctx; x?: number; y?: number } | null>(null); const [more, setMore] = useState(false);
   const [lyr, setLyr] = useState<Lyr>(null); const [offset, setOffsetState] = useState(0);

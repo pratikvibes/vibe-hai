@@ -1032,3 +1032,7 @@ html:has(.auth2){zoom:1}                        /* the 0.9 zoom above made every
 .set-links a{display:grid;grid-template-columns:20px minmax(0,1fr) 18px;gap:12px;align-items:center;min-height:52px;padding:8px 14px;border-radius:var(--r-sm);color:var(--text-2);transition:background var(--d-base),color var(--d-base)}
 .set-links a:hover{background:var(--bg-3);color:var(--text)}
 .set-links b{font:600 15px var(--fd);color:var(--text)}
+
+/* ---------- home: same top backdrop as a playlist, in the permanent theme gradient (add at the very end of app/globals.css) ---------- */
+.pl-top.plain.home::before{opacity:.5;filter:blur(30px);inset:-70px 0 -10px;-webkit-mask-image:linear-gradient(180deg,#000 30%,transparent 100%);mask-image:linear-gradient(180deg,#000 30%,transparent 100%)}
+.pl-top.home{padding-bottom:6px}

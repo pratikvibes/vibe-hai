@@ -42,6 +42,7 @@ export default function Home() {
   };
   return (
     <>
+      <div className="pl-top plain home">
       <h1 className="title hero-title">{hello}</h1>
       <div className="chips">{CATS.map((c) => <button key={c} className="chip" onClick={() => search(c)}>{c}</button>)}</div>
 
@@ -59,6 +60,7 @@ export default function Home() {
           <Link key={p.id} href={'/playlist/' + p.id} prefetch={false}><Cover p={p} size={22} /><b>{p.name}</b></Link>
         ))}
       </div>}
+      </div>
 
       {!qLoaded ? (
         <section aria-busy="true"><span className="vh" role="status">Loading your queue</span><i className="sk h2-sk" /><SkelCards n={6} snap /></section>
