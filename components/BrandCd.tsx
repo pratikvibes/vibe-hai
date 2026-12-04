@@ -40,7 +40,6 @@ export default function BrandCd() {
         <circle cx="256" cy="256" r="76" fill="none" stroke="#fff" strokeOpacity=".28" strokeWidth="1.5" />
         <circle cx="256" cy="256" r="61" fill="none" stroke="#fff" strokeOpacity=".32" strokeWidth="1.2" />
         <circle cx="256" cy="256" r="46" fill="none" stroke="#fff" strokeOpacity=".5" strokeWidth="3" strokeDasharray="1.2 3.4" strokeLinecap="round" />
-        <circle cx="256" cy="198" r="4.5" fill="#fff" fillOpacity=".85" />
       </g>
       <circle cx="256" cy="256" r="76" fill="url(#bcd-shine)" />
       <circle cx="256" cy="256" r="13" fill="#0E0E12" />

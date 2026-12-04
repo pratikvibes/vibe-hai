@@ -4,6 +4,7 @@ import Icon from '@/components/Icon';
 import { useApp, useTitle } from '@/components/AppProvider';
 
 const ROWS = [
+  { href: '/me', label: 'My profile', icon: 'user' },
   { href: '/wrapped', label: 'Wrapped', icon: 'stats' },
   { href: '/import', label: 'Import from Spotify', icon: 'import' },
   { href: '/settings', label: 'Settings', icon: 'gear' },
@@ -23,7 +24,7 @@ export default function More() {
         <div><b>{shown}</b><span className="mute small">{user.email}</span></div>
       </div>
       <nav className="more-l" aria-label="More">
-        {ROWS.map((r) => <Link key={r.href} href={r.href}><Icon n={r.icon} size={20} /><b>{r.label}</b><Icon n="right" size={18} /></Link>)}
+        {ROWS.map((r) => <Link key={r.href} href={r.href === '/me' ? '/u/' + user.username : r.href}><Icon n={r.icon} size={20} /><b>{r.label}</b><Icon n="right" size={18} /></Link>)}
       </nav>
       <button className="more-out" onClick={logout}><Icon n="logout" size={20} />Log out</button>
     </>

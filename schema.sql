@@ -44,3 +44,20 @@ CREATE TABLE IF NOT EXISTS song_links (
   a TEXT NOT NULL, b TEXT NOT NULL, w REAL NOT NULL DEFAULT 0, updated_at TIMESTAMPTZ DEFAULT now(), PRIMARY KEY (a, b));
 CREATE INDEX IF NOT EXISTS playlist_tracks_video_idx ON playlist_tracks(video_id);
 CREATE INDEX IF NOT EXISTS likes_video_idx ON likes(video_id);
+
+-- social: public/private playlists with share links, collaborators, saved playlists, followers
+ALTER TABLE playlists ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE playlists ADD COLUMN IF NOT EXISTS slug TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS playlists_slug_idx ON playlists(slug) WHERE slug IS NOT NULL;
+CREATE TABLE IF NOT EXISTS playlist_collabs (
+  playlist_id INT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE, user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ DEFAULT now(), PRIMARY KEY (playlist_id, user_id));
+CREATE INDEX IF NOT EXISTS playlist_collabs_user_idx ON playlist_collabs(user_id);
+CREATE TABLE IF NOT EXISTS playlist_saves (
+  user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE, playlist_id INT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ DEFAULT now(), PRIMARY KEY (user_id, playlist_id));
+CREATE TABLE IF NOT EXISTS follows (
+  follower_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE, following_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ DEFAULT now(), PRIMARY KEY (follower_id, following_id));
+CREATE INDEX IF NOT EXISTS follows_following_idx ON follows(following_id);
+CREATE INDEX IF NOT EXISTS users_username_lower_idx ON users(lower(username));

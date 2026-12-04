@@ -10,7 +10,8 @@ import { NowPanel, QueuePanel, LyricsPanel } from './Panels';
 import { Dialog, Editor } from './Views';
 import CtxMenu from './CtxMenu';
 import { useApp } from './AppProvider';
-import { coverOf, countOf } from './Rows';
+import { countOf } from './Rows';
+import { coverStyle, coverUrl, coverInitial } from '@/lib/cover';
 import { T, api, total, totalSecs, MAX_LIST } from '@/lib/types';
 
 const NAV = [
@@ -234,8 +235,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             const on = pathname === '/playlist/' + p.id;
             return (
               <Link key={p.id} href={'/playlist/' + p.id} prefetch={false} title={p.name} className={'lib-i' + (on ? ' on' : '')} aria-current={on ? 'page' : undefined}>
-                <span className="cv" style={coverOf(p) ? { backgroundImage: `url("${coverOf(p)}")` } : undefined}>{!coverOf(p) && <Icon n="note" size={20} />}</span>
-                <div><b>{p.name}</b><span>Playlist &middot; {countOf(p.count)}{p.secs ? ` \u00b7 ${totalSecs(p.secs)}` : ''}</span></div>
+                <span className={'cv' + (coverUrl(p) ? '' : ' gen')} style={coverStyle(p)}>{!coverUrl(p) && <i className="ini">{coverInitial(p)}</i>}</span>
+                <div><b>{p.name}</b><span>{p.role === 'collab' ? 'Collab' : p.role === 'saved' ? 'Saved' : 'Playlist'} &middot; {countOf(p.count)}{p.secs ? ` \u00b7 ${totalSecs(p.secs)}` : ''}</span></div>
                 {playing && ctxName === p.name && <span className="eq" aria-label="Playing"><i /><i /><i /></span>}
               </Link>
             );
@@ -311,7 +312,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               {menu.i < queue.length - 1 && <button onClick={() => { move(menu.i, menu.i + 1); setMenu(null); }}><Icon n="down" size={18} />Move down</button>}
               <button className="danger" onClick={() => { removeQ(menu.i); setMenu(null); }}><Icon n="trash" size={18} />Remove from queue</button>
             </>}
-            {menu.ctx === 'list' && open && (
+            {menu.ctx === 'list' && open && (open.role === 'owner' || open.role === 'collab') && (
               <button className="danger" onClick={async () => { await api(`/api/playlists/${open.id}/tracks?row=${menu.t.row}`, 'DELETE'); setMenu(null); openList(open.id); loadLists(); }}><Icon n="trash" size={18} />Remove from this playlist</button>
             )}
           </div>
@@ -331,7 +332,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               {menu.i < queue.length - 1 && <button onClick={() => { move(menu.i, menu.i + 1); setMenu(null); }}><Icon n="down" size={18} />Move down</button>}
               <button className="danger" onClick={() => { removeQ(menu.i); setMenu(null); }}><Icon n="trash" size={18} />Remove from queue</button>
             </>}
-            {menu.ctx === 'list' && open && (
+            {menu.ctx === 'list' && open && (open.role === 'owner' || open.role === 'collab') && (
               <button className="danger" onClick={async () => { await api(`/api/playlists/${open.id}/tracks?row=${menu.t.row}`, 'DELETE'); setMenu(null); openList(open.id); loadLists(); }}><Icon n="trash" size={18} />Remove from this playlist</button>
             )}
           </div>
@@ -341,7 +342,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <Dialog onClose={() => setPick(null)} title="Add to playlist">
           <h3 className="dlg-title">Add to playlist</h3>
           <div className="dlg-list">
-            {lists.map((p: any) => <button key={p.id} disabled={p.count >= MAX_LIST} onClick={() => addToList(p.id)}><Icon n="note" size={18} />{p.name}<small>{p.count >= MAX_LIST ? 'Full' : `${p.count}/${MAX_LIST}`}</small></button>)}
+            {lists.filter((p: any) => p.role !== 'saved').map((p: any) => <button key={p.id} disabled={p.count >= MAX_LIST} onClick={() => addToList(p.id)}><Icon n="note" size={18} />{p.name}<small>{p.count >= MAX_LIST ? 'Full' : `${p.count}/${MAX_LIST}`}</small></button>)}
           </div>
           {!lists.length && <p className="mute">You have no playlists yet.</p>}
           <div className="dlg-actions">
@@ -373,6 +374,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <div className="dlg-user"><span className={'av' + avCls} style={avImg}>{!user.avatar && initial}</span><div><b>{shown}</b><span className="mute small">{user.email}</span></div></div>
           <div className="dlg-list">
             {NAV.filter((n) => !TABBAR.includes(n.k) && n.k !== 'Lyrics').map((n) => <button key={n.k} onClick={() => go_tab(n.k)}><Icon n={n.icon} size={18} />{n.label}</button>)}
+            <button onClick={() => { setMore(false); router.push('/u/' + user.username); }}><Icon n="user" size={18} />My profile</button>
             <button onClick={() => { setMore(false); router.push('/shortcuts'); }}><Icon n="keys" size={18} />Keyboard shortcuts</button>
             <button onClick={() => { setMore(false); router.push('/download'); }}><Icon n="download" size={18} />Get the app</button>
             <button className="danger" onClick={logout}><Icon n="logout" size={18} />Log out</button>

@@ -5,9 +5,10 @@ import Icon from './Icon';
 import Logo from './Logo';
 import { useApp } from './AppProvider';
 import { ago, fmt, type T } from '@/lib/types';
+import { coverStyle, coverUrl, coverInitial } from '@/lib/cover';
 
 export const CATS = ['Classic', '90s', 'New', 'Instrumental', 'Lo-fi', 'Bollywood', 'Acoustic', 'Hip hop'];
-export const coverOf = (p: any) => p.cover || p.first_thumb || null;
+export { coverUrl as coverOf } from '@/lib/cover';
 export const countOf = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`;
 
 export function Empty({ title, body, href, action, onAction }: { title: string; body: string; href?: string; action?: string; onAction?: () => void }) {
@@ -63,14 +64,15 @@ export function Row({ t, i, ctx, onPlay, dated = false }: { t: T; i: number; ctx
 }
 
 export function Cover({ p, size = 20, big = false }: { p: any; size?: number; big?: boolean }) {
-  const c = coverOf(p);
-  return <span className={'cv' + (big ? ' big' : '')} style={c ? { backgroundImage: `url("${c}")` } : undefined}>{!c && <Icon n="note" size={size} />}</span>;
+  const has = !!coverUrl(p);
+  return <span className={'cv' + (big ? ' big' : '') + (has ? '' : ' gen')} style={coverStyle(p)}>{!has && <i className="ini">{coverInitial(p)}</i>}</span>;
 }
 
-export function OwnerRow({ extra }: { extra: React.ReactNode }) {
+export function OwnerRow({ extra, owner }: { extra: React.ReactNode; owner?: any }) {
   const { user } = useApp();
-  const shown = user.display_name || user.username;
+  const o = owner || user;
+  const shown = o.display_name || o.username;
   return (
-    <p className="own"><span className={'av sm' + (user.avatar ? ' img' : '')} style={user.avatar ? { backgroundImage: `url("${user.avatar}")` } : undefined}>{!user.avatar && (shown || '?')[0].toUpperCase()}</span><b>{shown}</b> &middot; {extra}</p>
+    <p className="own"><span className={'av sm' + (o.avatar ? ' img' : '')} style={o.avatar ? { backgroundImage: `url("${o.avatar}")` } : undefined}>{!o.avatar && (shown || '?')[0].toUpperCase()}</span><Link className="own-n" href={'/u/' + encodeURIComponent(o.username)}><b>{shown}</b></Link> &middot; {extra}</p>
   );
 }

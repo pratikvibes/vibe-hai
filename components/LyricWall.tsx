@@ -18,10 +18,9 @@ export default function LyricWall() {
 
   return (
     <>
-      <div className="wall-orbit" aria-hidden="true" />
       <div className="wcd" aria-hidden="true"><i className="wcd-sheen" /><i className="wcd-label" /></div>
       <div className="wall-lines" aria-hidden="true">
-        <div className="wall-tilt">
+        <div className="wall-flat">
           {[-3, -2, -1, 0, 1, 2, 3].map((d) => {
             const k = n + d, text = LINES[((k % N) + N) % N];
             return (

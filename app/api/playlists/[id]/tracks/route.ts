@@ -1,5 +1,6 @@
-import { sql } from '@/lib/db'; import { getUserId, json, unauth } from '@/lib/auth'; import { MAX_LIST } from '@/lib/types';
-async function owns(uid: number, id: string) { return (await sql`SELECT 1 FROM playlists WHERE id=${id} AND user_id=${uid}`).length > 0; }
+import { sql } from '@/lib/db'; import { getUserId, json, unauth } from '@/lib/auth'; import { MAX_LIST } from '@/lib/types'; import { access, canEdit } from '@/lib/access';
+/* the owner and collaborators may add / remove songs */
+async function owns(uid: number, id: string) { const a = await access(uid, id); return !!a && canEdit(a.role); }
 export async function POST(req: Request, { params }: any) {
   const uid = await getUserId(); if (!uid) return unauth();
   if (!(await owns(uid, params.id))) return json({ error: 'Not found' }, 404);

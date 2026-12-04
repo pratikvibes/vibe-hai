@@ -5,6 +5,7 @@ import Icon from '@/components/Icon';
 import { useApp, useTitle } from '@/components/AppProvider';
 import { CATS, Empty, Row, SkelRows, THead } from '@/components/Rows';
 import { api, fmt, type T } from '@/lib/types';
+import { PeopleResults } from '@/components/People';
 
 type Recent = { k: 't'; t: T } | { k: 'q'; q: string };
 
@@ -14,6 +15,15 @@ export default function SearchView() {
   const { q, setQ, playNow, online, mob, openMenu } = useApp();
   const [results, setResults] = useState<T[]>([]); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [retry, setRetry] = useState(0);
   const [recents, setRecents] = useState<Recent[]>([]);
+  const [mode, setMode] = useState<'songs' | 'people'>('songs');
+  useEffect(() => { try { if (sessionStorage.getItem('vh_smode') === 'people') setMode('people'); } catch {} }, []);
+  const pick = (m: 'songs' | 'people') => { setMode(m); try { sessionStorage.setItem('vh_smode', m); } catch {} };
+  const Modes = (
+    <div className="chips" role="tablist" aria-label="Search in">
+      <button role="tab" aria-selected={mode === 'songs'} className={'chip' + (mode === 'songs' ? ' on' : '')} onClick={() => pick('songs')}>Songs</button>
+      <button role="tab" aria-selected={mode === 'people'} className={'chip' + (mode === 'people' ? ' on' : '')} onClick={() => pick('people')}>People</button>
+    </div>
+  );
   const seq = useRef(0), prevQ = useRef('');
   useTitle(text ? `${text} · Search · Vibe Hai` : 'Search · Vibe Hai');
 
@@ -28,7 +38,7 @@ export default function SearchView() {
   }, [q]); // eslint-disable-line
 
   useEffect(() => { // results (one quiet retry, sequence-guarded)
-    if (!text) { setResults([]); setBusy(false); setErr(''); return; }
+    if (!text || mode === 'people') { setResults([]); setBusy(false); setErr(''); return; }
     const my = ++seq.current; setBusy(true); setErr(''); setResults([]); // old results out, skeleton in
     (async () => {
       let d = await api('/api/search?q=' + encodeURIComponent(text));
@@ -37,15 +47,26 @@ export default function SearchView() {
       setBusy(false);
       if (d.error) setErr('Search failed. Try again.'); else setResults(d.tracks || []);
     })();
-  }, [text, retry]);
+  }, [text, retry, mode]);
 
   const label = `Search "${text}"`;
   const top = results[0];
+
+  if (mode === 'people') {
+    return (
+      <>
+        <h1 className="title">{text ? <>People for &ldquo;{text}&rdquo;</> : 'Search'}</h1>
+        {Modes}
+        <PeopleResults text={text.replace(/^@/, '')} />
+      </>
+    );
+  }
 
   if (!text) {
     return (
       <>
         <h1 className="title">Search</h1>
+        {Modes}
         {!online && <p className="mute pad">You&apos;re offline. Showing recent searches.</p>}
         {recents.length > 0 && (
           <section>
@@ -78,6 +99,7 @@ export default function SearchView() {
   return (
     <>
       <h1 className="title">Results for &ldquo;{text}&rdquo;</h1>
+      {Modes}
       <p className="mute small count" aria-live="polite">{busy ? 'Searching...' : err ? '' : `${results.length} ${results.length === 1 ? 'song' : 'songs'}`}</p>
       {busy && <SkelRows n={8} label="Searching" />}
       {err && !busy && (

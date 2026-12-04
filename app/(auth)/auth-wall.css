@@ -18,19 +18,18 @@
 .wcd-sheen{position:absolute;inset:0;border-radius:50%;mix-blend-mode:screen;will-change:transform;animation:wspin 9s linear infinite;
   background:conic-gradient(from 0deg,transparent 0 6%,rgba(255,255,255,.14) 10%,transparent 16%,transparent 45%,rgba(47,194,168,.22) 55%,transparent 62%,transparent 80%,rgba(255,90,69,.2) 88%,transparent 95%)}
 .wcd-label{position:absolute;inset:33%;border-radius:50%;will-change:transform;animation:wspin 6s linear infinite;
-  background:radial-gradient(circle at 50% 14%,#fff 0 3%,transparent 3.6%),conic-gradient(from 0deg,#FF5A45,#E8456B,#2FC2A8,#E8456B,#FF5A45);
+  background:conic-gradient(from 0deg,#FF5A45,#E8456B,#2FC2A8,#E8456B,#FF5A45);
   box-shadow:0 0 0 7px #0a0a0d,inset 0 0 0 2px rgba(255,255,255,.3),0 0 60px rgba(232,69,107,.35)}
 .wcd-label::before{content:"";position:absolute;inset:15%;border-radius:50%;border:3px dotted rgba(255,255,255,.55)}
 .wcd-label::after{content:"";position:absolute;inset:44%;border-radius:50%;background:#0a0a0d;box-shadow:0 0 0 2px rgba(255,255,255,.75)}
 @keyframes wspin{to{transform:rotate(360deg)}}
 .auth2.fast .wcd-sheen,.auth2.fast .wcd-label{animation-duration:.9s}
 
-.wall-orbit{position:absolute;left:-10%;top:5%;width:125%;height:90%;border:1px solid rgba(255,110,100,.26);border-radius:50%;transform:rotate(-14deg);pointer-events:none}
 
 /* the lyrics wall */
-.wall-lines{position:absolute;inset:0 0 0 46%;--lh:clamp(70px,11dvh,118px);pointer-events:none;
+.wall-lines{position:absolute;inset:-9% 0 9% 46%;--lh:clamp(70px,11dvh,118px);pointer-events:none;
   -webkit-mask-image:linear-gradient(90deg,#000 60%,transparent 98%);mask-image:linear-gradient(90deg,#000 60%,transparent 98%)}
-.wall-tilt{position:absolute;inset:0;transform:rotate(-6deg)}
+.wall-flat{position:absolute;inset:0}
 .wl{position:absolute;left:0;top:50%;margin:0;white-space:nowrap;color:rgba(255,255,255,.92);
   font:italic 800 clamp(26px,2.7vw,44px)/1.1 var(--fd);letter-spacing:-.02em;
   transform:translateY(calc(-50% + var(--d) * var(--lh)));opacity:var(--o);
@@ -41,8 +40,9 @@
   filter:drop-shadow(0 0 22px rgba(255,90,69,.5))}
 .wl.on span{opacity:0}.wl.on b{opacity:1}
 
-.wall-foot{position:absolute;left:clamp(24px,4vw,56px);right:clamp(24px,4vw,56px);bottom:clamp(20px,4vh,44px);z-index:3}
-.wall-foot .auth2-tag{margin:0 0 10px;text-shadow:0 2px 24px rgba(0,0,0,.8)}
+.wall-foot{position:absolute;right:clamp(24px,4vw,56px);bottom:clamp(20px,4vh,44px);z-index:3;display:grid;justify-items:center;gap:8px;max-width:calc(100% - 48px)}
+.wall-foot .auth2-tag{margin:0;text-align:center;text-shadow:0 2px 24px rgba(0,0,0,.8)}
+.wall-foot .auth2-copy{margin:0;text-align:center}
 
 /* logo now lives above the form, on the right */
 .auth2-wrap{width:min(400px,100%);margin:auto;display:grid;gap:clamp(18px,3.2vh,34px);justify-items:center}

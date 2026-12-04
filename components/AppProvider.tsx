@@ -15,7 +15,7 @@ export const PATH: Record<string, string> = {
 };
 export function tabFromPath(p: string) {
   if (p === '/') return 'Home';
-  if (p.startsWith('/search')) return 'Search';
+  if (p.startsWith('/search') || p.startsWith('/u/')) return 'Search';
   if (p.startsWith('/liked')) return 'Liked';
   if (p.startsWith('/library') || p.startsWith('/playlist')) return 'Lists';
   if (p.startsWith('/queue')) return 'Queue';
@@ -93,7 +93,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   // the playlist you have open is the freshest truth about its own cover, count and length, so the sidebar and the home tiles
   // borrow it: the small picture can never differ from the big one inside
   const lists = useMemo(() => (!open || open.error || !Array.isArray(open.tracks) ? rawLists : rawLists.map((p: any) => p.id !== open.id ? p : {
-    ...p, name: open.name, cover: open.cover ?? null, first_thumb: open.tracks[0]?.thumb ?? null, count: open.tracks.length,
+    ...p, name: open.name, cover: open.cover ?? null, first_thumb: open.tracks.find((t: any) => t.thumb)?.thumb ?? null, role: open.role, is_public: open.is_public, slug: open.slug, count: open.tracks.length,
     secs: open.tracks.reduce((a: number, t: any) => a + (t.duration || 0), 0),
   })), [rawLists, open]);
   const [pick, setPick] = useState<T | null>(null); const [edit, setEdit] = useState<any>(null); const [del, setDel] = useState<any>(null); const [lm, setLm] = useState(false);

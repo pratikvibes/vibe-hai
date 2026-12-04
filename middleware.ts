@@ -6,7 +6,7 @@ const OPEN = ['/login', '/signup', '/about', '/download', '/privacy', '/terms'];
 export function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
   const has = !!req.cookies.get('vh_session')?.value;
-  const open = OPEN.includes(pathname);
+  const open = OPEN.includes(pathname) || pathname.startsWith('/p/'); // /p/<slug> = public playlist share links
   if (!has && !open) {
     const url = req.nextUrl.clone();
     url.pathname = '/login'; url.search = '?next=' + encodeURIComponent(pathname + search);

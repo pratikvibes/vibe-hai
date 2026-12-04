@@ -2,7 +2,17 @@ import { sql } from '@/lib/db'; import { getUserId, json, unauth } from '@/lib/a
 export const dynamic = 'force-dynamic';
 export async function GET() {
   const uid = await getUserId(); if (!uid) return unauth();
-  return json({ playlists: await sql`SELECT p.id,p.name,p.cover,(SELECT thumb FROM playlist_tracks f WHERE f.playlist_id=p.id ORDER BY f.id LIMIT 1) first_thumb,(SELECT COUNT(*)::int FROM playlist_tracks t WHERE t.playlist_id=p.id) count,(SELECT COALESCE(SUM(duration),0)::int FROM playlist_tracks d WHERE d.playlist_id=p.id) secs FROM playlists p WHERE user_id=${uid} ORDER BY p.id DESC` });
+  // your own playlists, ones you collaborate on, and public ones you saved
+  return json({ playlists: await sql`SELECT p.id,p.name,p.cover,p.is_public,p.slug,u.username AS owner,
+    CASE WHEN p.user_id=${uid} THEN 'owner' WHEN EXISTS(SELECT 1 FROM playlist_collabs c WHERE c.playlist_id=p.id AND c.user_id=${uid}) THEN 'collab' ELSE 'saved' END AS role,
+    (SELECT thumb FROM playlist_tracks f WHERE f.playlist_id=p.id AND f.thumb<>'' ORDER BY f.id LIMIT 1) first_thumb,
+    (SELECT COUNT(*)::int FROM playlist_tracks t WHERE t.playlist_id=p.id) count,
+    (SELECT COALESCE(SUM(duration),0)::int FROM playlist_tracks d WHERE d.playlist_id=p.id) secs
+    FROM playlists p JOIN users u ON u.id=p.user_id
+    WHERE p.user_id=${uid}
+      OR EXISTS(SELECT 1 FROM playlist_collabs c WHERE c.playlist_id=p.id AND c.user_id=${uid})
+      OR (p.is_public AND EXISTS(SELECT 1 FROM playlist_saves s WHERE s.playlist_id=p.id AND s.user_id=${uid}))
+    ORDER BY p.id DESC` });
 }
 export async function POST(req: Request) {
   const uid = await getUserId(); if (!uid) return unauth();
