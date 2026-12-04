@@ -2,7 +2,6 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import Icon from './Icon';
 import CdPlayer from './CdPlayer';
-import { DlIconBtn } from './DownloadCenter';
 import { LyricLines } from './Panels';
 import { fmt } from '@/lib/types';
 
@@ -44,7 +43,6 @@ export default function NowFull(p: any) {
               <button className="ib lg" onClick={p.onPrev} aria-label="Previous"><Icon n="prev" solid size={26} /></button>
               <button className="playbig" onClick={p.onToggle} aria-label={playing ? 'Pause' : 'Play'}><Icon n={playing ? 'pause' : 'play'} solid size={28} /></button>
               <button className="ib lg" onClick={p.onNext} aria-label="Next"><Icon n="next" solid size={26} /></button>
-              <DlIconBtn track={track} state={p.dlState || null} onClick={p.onDownload} size={22} className="ib lg dlbtn" />
             </div>
           </div>
         </div>

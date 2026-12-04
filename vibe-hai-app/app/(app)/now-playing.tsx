@@ -14,7 +14,6 @@ import CdPlayer from '@/components/CdPlayer';
 import { SeekBar } from '@/components/SeekAndToast';
 import { useAppStore } from '@/state/appStore';
 import { usePlayerStore } from '@/state/playerStore';
-import { useDownloadsStore } from '@/state/downloadsStore';
 import { C, FONT, u } from '@/theme/tokens';
 
 export default function NowPlayingScreen() {
@@ -38,12 +37,9 @@ export default function NowPlayingScreen() {
   const likes = useAppStore((s) => s.likes);
   const toggleLike = useAppStore((s) => s.toggleLike);
   const setSongMenu = useAppStore((s) => s.setSongMenu);
-  const setDownloadConfirmFor = useAppStore((s) => s.setDownloadConfirmFor);
-  const setDownloadsOpen = useAppStore((s) => s.setDownloadsOpen);
   const reduceMotion = useAppStore((s) => s.reduceMotion);
 
   const track = queue[idx];
-  const dlTask = useDownloadsStore((s) => (track ? s.tasks.find((d) => d.id === track.id) : undefined));
   const liked = track ? likes.some((l) => l.id === track.id) : false;
 
   const dismiss = () => {
@@ -152,35 +148,6 @@ export default function NowPlayingScreen() {
           <Icon n="lyrics" size={u(20)} color={C.text2} />
           <Text style={styles.footTxt}>Lyrics</Text>
         </Pressable>
-
-        {track && (
-          <Pressable
-            style={styles.footBtn}
-            onPress={() => {
-              if (
-                dlTask &&
-                (dlTask.status === 'queued' ||
-                  dlTask.status === 'fetching' ||
-                  dlTask.status === 'saving')
-              ) {
-                setDownloadsOpen(true);
-              } else {
-                setDownloadConfirmFor(track);
-              }
-            }}
-          >
-            <Icon
-              n={dlTask?.status === 'done' ? 'check' : 'mp3'}
-              size={u(20)}
-              color={dlTask?.status === 'done' ? C.ok : C.text2}
-            />
-            <Text style={styles.footTxt}>
-              {dlTask && (dlTask.status === 'fetching' || dlTask.status === 'saving')
-                ? `${dlTask.progress}%`
-                : 'MP3'}
-            </Text>
-          </Pressable>
-        )}
 
         <Pressable style={styles.footBtn} onPress={() => router.push('/(app)/queue')}>
           <Icon n="queue" size={u(20)} color={C.text2} />

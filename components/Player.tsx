@@ -150,12 +150,6 @@ export default function Player(p: any) {
           <Controls {...p} />
           <div className="sheet-foot">
             <button className="sf" onClick={p.onLyrics}><Icon n="lyrics" size={22} />Lyrics</button>
-            {track && (
-              <button type="button" className={'sf' + (p.dlState?.status === 'done' ? ' done' : '')} onClick={p.onDownload}>
-                <Icon n={p.dlState?.status === 'done' ? 'check' : 'mp3'} size={22} />
-                {p.dlState && (p.dlState.status === 'fetching' || p.dlState.status === 'encoding') ? `${p.dlState.progress}%` : 'MP3'}
-              </button>
-            )}
             <button className="sf" onClick={p.onQueue}><Icon n="queue" size={22} />Queue</button>
           </div>
         </div>
