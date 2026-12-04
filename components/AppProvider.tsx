@@ -72,6 +72,14 @@ export default function AppProvider({ children }: { children: React.ReactNode })
   return <Engine user={user} setUser={setUser}>{children}</Engine>;
 }
 
+/** Tell the server how a song went (finish / skip / part / search / like). It feeds the automatic queue; failures are ignored. */
+function report(kind: 'finish' | 'skip' | 'part' | 'search' | 'like', t: T, o: { seconds?: number; prev?: string; auto?: boolean; query?: string } = {}) {
+  try {
+    fetch('/api/event', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind, id: t.id, title: t.title, artist: t.artist, thumb: t.thumb, duration: t.duration, seconds: Math.round(o.seconds || 0), prev: o.prev || '', auto: !!o.auto, query: o.query || '' }) }).catch(() => {});
+  } catch {}
+}
+
 function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => void; children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -99,6 +107,11 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   const toastT = useRef<any>(null), act = useRef<any>({}), stage = useRef<HTMLDivElement>(null);
   const fetching = useRef(false), tried = useRef(''), played = useRef<Set<string>>(new Set());
   const qRef = useRef<T[]>([]), iRef = useRef(0);
+  // listening feedback for the automatic queue: how the current song is going, what came before it, what the session started from
+  const nowRef = useRef<{ t: T; prev: string; max: number; dur: number; played: boolean } | null>(null);
+  const lastPlayed = useRef(''), lastAt = useRef(0);
+  const intent = useRef<{ id: string; title: string; artist: string; query: string; n: number } | null>(null);
+  const skips = useRef<{ id: string; title: string; artist: string }[]>([]);
   const want = useRef(false), keep = useRef<ReturnType<typeof createKeepAlive> | null>(null); // want = the person wants music playing
   qRef.current = queue; iRef.current = idx; curRef.current = cur; playRef.current = playing; idxRef.current = idx;
   const track = queue[idx];
@@ -193,6 +206,17 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   }, []);
   useEffect(() => {
     if (!ready || !track) return;
+    // the song we are leaving: finished (85%+), skipped (left before 30 s) or part-listened
+    const old = nowRef.current;
+    if (old && old.played) {
+      const d = old.dur || old.t.duration || 0, kind = d > 0 && old.max >= d * 0.85 ? 'finish' : old.max < 30 ? 'skip' : 'part';
+      report(kind, old.t, { seconds: old.max, prev: old.prev, auto: !!old.t.auto });
+      if (kind === 'skip' && old.t.auto) skips.current = [...skips.current.slice(-19), { id: old.t.id, title: old.t.title, artist: old.t.artist }];
+      if (intent.current) intent.current.n += 1;
+      lastPlayed.current = old.t.id; lastAt.current = Date.now();
+    }
+    if (Date.now() - lastAt.current > 30 * 60 * 1000) lastPlayed.current = ''; // a long break starts a new listening session
+    nowRef.current = { t: track, prev: lastPlayed.current, max: 0, dur: track.duration || 0, played: false };
     logged.current = ''; setCur(0); played.current.add(track.id);
     const rs = resume.current && resume.current.id === track.id ? resume.current : null; resume.current = null;
     if (rs) { // page was refreshed: continue from the same second
@@ -220,6 +244,8 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
     const t = setInterval(() => {
       if (!yt.current?.getCurrentTime || !track) return;
       const c = yt.current.getCurrentTime() || 0; setCur(c); setDur(yt.current.getDuration() || track.duration);
+      const nw = nowRef.current;
+      if (nw && nw.t.id === track.id) { if (playRef.current) { nw.played = true; if (c > nw.max) nw.max = c; } const d0 = yt.current.getDuration?.() || 0; if (d0) nw.dur = d0; }
       if (c >= 30 && logged.current !== track.id + bump) {
         logged.current = track.id + bump;
         api('/api/history', 'POST', { id: track.id, title: track.title, artist: track.artist, seconds: Math.round(yt.current.getDuration() || 180) });
@@ -277,7 +303,10 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
     try {
       const d = await api('/api/recommend', 'POST', {
         seed: qq[Math.min(i, qq.length - 1)], // what is playing now; the server adds your taste on top
-        recent: qq.slice(Math.max(0, i - 8), i + 1).map((t) => ({ title: t.title, artist: t.artist })),
+        recent: qq.slice(Math.max(0, i - 8), i + 1).map((t) => ({ id: t.id, title: t.title, artist: t.artist })),
+        // a session that started from a search leans on that search; the lean fades over about 10 songs
+        intent: intent.current && intent.current.n < 10 ? { id: intent.current.id, title: intent.current.title, artist: intent.current.artist, query: intent.current.query, left: +(1 - intent.current.n / 10).toFixed(2) } : null,
+        skips: skips.current.slice(-12),
         exclude: [...qq.map((t) => t.id), ...Array.from(played.current)],
       });
       const have = new Set(qRef.current.map((t) => t.id));
@@ -301,7 +330,11 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   };
 
   // actions
-  const playNow = (list: T[], i = 0, name = '', isList = false) => { setInList(isList); if (!isList) setRepeat((r) => (r === 'all' ? 'off' : r)); started.current = true; want.current = true; tried.current = ''; setQueue(list.map((t) => ({ ...t, auto: false }))); setIdx(i); setCtxName(name); setBump((b) => b + 1); };
+  const playNow = (list: T[], i = 0, name = '', isList = false) => {
+    const sm = /^Search(?: "(.*)")?$/.exec(name); const st = list[i];
+    if (sm && st && list.length === 1 && !isList) { intent.current = { id: st.id, title: st.title, artist: st.artist, query: (sm[1] || '').trim(), n: 0 }; report('search', st, { query: sm[1] || '' }); }
+    else intent.current = null;
+    setInList(isList); if (!isList) setRepeat((r) => (r === 'all' ? 'off' : r)); started.current = true; want.current = true; tried.current = ''; setQueue(list.map((t) => ({ ...t, auto: false }))); setIdx(i); setCtxName(name); setBump((b) => b + 1); };
   const go = (i: number) => { started.current = true; want.current = true; setIdx(i); setBump((b) => b + 1); };
   const addQ = (t: T) => {
     if (!queue.length) return playNow([t]);
@@ -349,7 +382,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   const toggle = () => { if (!track) return; started.current = true; if (playing) { want.current = false; yt.current.pauseVideo(); } else { want.current = true; yt.current.playVideo(); } };
   const like = async (t: T) => {
     if (liked(t.id)) { setLikes(likes.filter((l) => l.id !== t.id)); await api('/api/likes?id=' + t.id, 'DELETE'); }
-    else { setLikes([t, ...likes]); await api('/api/likes', 'POST', t); say('Added to Liked Songs'); }
+    else { setLikes([t, ...likes]); report('like', t); await api('/api/likes', 'POST', t); say('Added to Liked Songs'); }
   };
   const openList = useCallback(async (id: number) => setOpen(await api('/api/playlists/' + id)), []);
   const addToList = async (id: number) => {

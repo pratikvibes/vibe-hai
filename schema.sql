@@ -30,3 +30,17 @@ ALTER TABLE queue ADD COLUMN IF NOT EXISTS pos INT DEFAULT 0;
 -- lyrics found once are kept for every user (lyrics are public data); synced ones for 30 days, text-only for 1 day
 CREATE TABLE IF NOT EXISTS lyrics_cache (
   key TEXT PRIMARY KEY, data JSONB NOT NULL, synced BOOLEAN NOT NULL DEFAULT false, updated_at TIMESTAMPTZ DEFAULT now());
+
+-- listening events + song graph for the automatic queue (see lib/graph.ts, lib/rank.ts, app/api/event)
+CREATE TABLE IF NOT EXISTS songs (
+  video_id TEXT PRIMARY KEY, title TEXT NOT NULL, artist TEXT, thumb TEXT, duration INT DEFAULT 0,
+  plays INT NOT NULL DEFAULT 0, finishes INT NOT NULL DEFAULT 0, skips INT NOT NULL DEFAULT 0, updated_at TIMESTAMPTZ DEFAULT now());
+CREATE INDEX IF NOT EXISTS songs_artist_idx ON songs(lower(artist));
+CREATE TABLE IF NOT EXISTS events (
+  id BIGSERIAL PRIMARY KEY, user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE, video_id TEXT NOT NULL,
+  kind TEXT NOT NULL, seconds INT DEFAULT 0, prev_id TEXT, auto BOOLEAN DEFAULT false, query TEXT, created_at TIMESTAMPTZ DEFAULT now());
+CREATE INDEX IF NOT EXISTS events_user_idx ON events(user_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS song_links (
+  a TEXT NOT NULL, b TEXT NOT NULL, w REAL NOT NULL DEFAULT 0, updated_at TIMESTAMPTZ DEFAULT now(), PRIMARY KEY (a, b));
+CREATE INDEX IF NOT EXISTS playlist_tracks_video_idx ON playlist_tracks(video_id);
+CREATE INDEX IF NOT EXISTS likes_video_idx ON likes(video_id);
