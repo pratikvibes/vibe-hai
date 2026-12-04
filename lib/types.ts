@@ -6,11 +6,31 @@ export type Lyr = { lines: Line[] | null; plain: string | null; source?: string;
 /** A playlist can hold at most this many songs (enforced again on the server). */
 export const MAX_LIST = 500;
 
-export async function api(url: string, method = 'GET', body?: any) {
+/* A 401 used to reload the whole page, which killed the music (a one-off 401 can happen on a cold server or a
+   fast page switch). Now: re-check the session quietly. Only when you really are logged out do we go to the login page;
+   otherwise the request is tried once more and, if it still fails, an error is returned and the page (and the song) stays. */
+let checking: Promise<boolean> | null = null;
+function sessionAlive(): Promise<boolean> {
+  if (!checking) {
+    checking = fetch('/api/auth/me', { cache: 'no-store' }).then((r) => r.json()).then((d) => !!d.user).catch(() => true) // network trouble is not a logout
+      .finally(() => { setTimeout(() => { checking = null; }, 1500); });
+  }
+  return checking;
+}
+
+export async function api(url: string, method = 'GET', body?: any, retried = false): Promise<any> {
   const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 20000);
   try {
     const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: ctl.signal });
-    if (r.status === 401 && !url.startsWith('/api/auth/')) { window.location.reload(); return { error: 'Please log in' } as any; }
+    if (r.status === 401 && !url.startsWith('/api/auth/')) {
+      clearTimeout(to);
+      if (!(await sessionAlive())) {
+        window.location.assign('/login?next=' + encodeURIComponent(window.location.pathname + window.location.search));
+        return { error: 'Please log in' } as any;
+      }
+      if (!retried) return api(url, method, body, true);
+      return { error: 'Please try again' } as any;
+    }
     return await r.json();
   } catch { return { error: 'Network problem, try again' } as any; } finally { clearTimeout(to); }
 }
