@@ -8,3 +8,8 @@ node_modules
 next-env.d.ts
 *.tsbuildinfo
 .DS_Store
+
+# android signing keys
+*.keystore
+*.jks
+android/local.properties

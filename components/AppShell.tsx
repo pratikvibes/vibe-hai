@@ -9,6 +9,7 @@ import { SkelDock, SkelDrop, SkelLib } from './Skeletons';
 import { NowPanel, QueuePanel, LyricsPanel } from './Panels';
 import { Dialog, Editor } from './Views';
 import Bell from './Bell';
+import NativeBridge from './NativeBridge';
 import CtxMenu from './CtxMenu';
 import { useApp } from './AppProvider';
 import { countOf } from './Rows';
@@ -304,6 +305,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* wrapper: YouTube replaces #yt with an iframe; React must only ever see this stable wrapper */}
       <div className="yt-host" aria-hidden="true"><div id="yt" /></div>
+      <NativeBridge />
 
       {/* dialogs */}
       {menu && menu.x === undefined && (
