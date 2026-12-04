@@ -73,6 +73,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // search box + drop-down (state only; the results page is /search)
   const [sugg, setSugg] = useState<T[]>([]); const [sBusy, setSBusy] = useState(false); const [focus, setFocus] = useState(false); const [hi, setHi] = useState(-1);
   const [recents, setRecents] = useState<Recent[]>([]); const gmid = useRef<HTMLDivElement>(null); const sseq = useRef(0);
+  const [lmenu, setLmenu] = useState<{ p: any; x: number; y: number } | null>(null); // right-click menu for a sidebar playlist
   const [libQ, setLibQ] = useState(''); const [libS, setLibS] = useState(false); const [libF, setLibF] = useState<'' | 'lists' | 'liked'>('');
   const swiped = useRef(false), sx = useRef(0), sy = useRef(0);
 
@@ -230,7 +231,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <div className="lib-l">
           {libLoading && <SkelLib n={5} />}
           {!libLoading && showLiked && (
-            <Link className={'lib-i' + (pathname === '/liked' ? ' on' : '')} href="/liked" title="Liked Songs" aria-current={pathname === '/liked' ? 'page' : undefined}>
+            <Link className={'lib-i' + (pathname === '/liked' ? ' on' : '')} href="/liked" title="Liked Songs" aria-current={pathname === '/liked' ? 'page' : undefined}
+              onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setLmenu({ p: 'liked', x: e.clientX, y: e.clientY }); }}>
               <span className="cv liked"><Icon n="heart" solid size={20} /></span>
               <div><b>Liked Songs</b><span>Playlist &middot; {countOf(likes.length)}{likes.length ? ` \u00b7 ${total(likes)}` : ''}</span></div>
             </Link>
@@ -238,7 +240,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           {!libLoading && libF !== 'liked' && libLists.map((p: any) => {
             const on = pathname === '/playlist/' + p.id;
             return (
-              <Link key={p.id} href={'/playlist/' + p.id} prefetch={false} title={p.name} className={'lib-i' + (on ? ' on' : '')} aria-current={on ? 'page' : undefined}>
+              <Link key={p.id} href={'/playlist/' + p.id} prefetch={false} title={p.name} className={'lib-i' + (on ? ' on' : '')} aria-current={on ? 'page' : undefined}
+                onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setLmenu({ p, x: e.clientX, y: e.clientY }); }}>
                 <span className={'cv' + (coverUrl(p) ? '' : ' gen')} style={coverStyle(p)}>{!coverUrl(p) && <i className="ini">{coverInitial(p)}</i>}</span>
                 <div><b>{p.name}</b><span>{p.role === 'collab' ? 'Collab' : p.role === 'saved' ? 'Saved' : 'Playlist'} &middot; {countOf(p.count)}{p.secs ? ` \u00b7 ${totalSecs(p.secs)}` : ''}</span></div>
                 {playing && ctxName === p.name && <span className="eq" aria-label="Playing"><i /><i /><i /></span>}
@@ -342,6 +345,33 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </CtxMenu>
       )}
+      {lmenu && (
+        <CtxMenu x={lmenu.x} y={lmenu.y} onClose={() => setLmenu(null)}>
+          {(() => {
+            const p = lmenu.p, liked = p === 'liked', close = () => setLmenu(null);
+            const play = async (shuffleOn = false) => {
+              close();
+              const tracks: T[] = liked ? likes : ((await api('/api/playlists/' + p.id)).tracks || []);
+              if (!tracks.length) return say(liked ? 'No liked songs yet' : 'This playlist is empty');
+              if (shuffleOn) setShuffle(true);
+              playNow(tracks, shuffleOn ? Math.floor(Math.random() * tracks.length) : 0, liked ? 'Liked Songs' : p.name, true);
+            };
+            return (
+              <>
+                <div className="dlg-song ctx-song"><span className={'cv' + (liked ? ' liked' : !coverUrl(p) ? ' gen' : '')} style={liked ? undefined : coverStyle(p)}>{liked ? <Icon n="heart" solid size={18} /> : !coverUrl(p) && <i className="ini">{coverInitial(p)}</i>}</span><div><b>{liked ? 'Liked Songs' : p.name}</b><span>{liked ? 'Playlist' : p.role === 'collab' ? 'Collaborative playlist' : p.role === 'saved' ? 'Saved playlist' : 'Your playlist'}</span></div></div>
+                <div className="dlg-list" role="menu">
+                  <button role="menuitem" onClick={() => { close(); router.push(liked ? '/liked' : '/playlist/' + p.id); }}><Icon n="library" size={18} />Open</button>
+                  <button role="menuitem" onClick={() => play()}><Icon n="play" solid size={18} />Play</button>
+                  <button role="menuitem" onClick={() => play(true)}><Icon n="shuffle" size={18} />Shuffle play</button>
+                  {!liked && p.role === 'owner' && <button role="menuitem" onClick={() => { close(); A.editList(p); }}><Icon n="edit" size={18} />Name &amp; details</button>}
+                  {!liked && p.role === 'owner' && <button role="menuitem" className="danger" onClick={() => { close(); setDel(p); }}><Icon n="trash" size={18} />Delete playlist</button>}
+                  {!liked && p.role === 'saved' && <button role="menuitem" className="danger" onClick={async () => { close(); const d = await api(`/api/playlists/${p.id}/save`, 'DELETE'); if (d.error) return say(d.error); say('Removed from your library'); loadLists(); }}><Icon n="trash" size={18} />Remove from library</button>}
+                </div>
+              </>
+            );
+          })()}
+        </CtxMenu>
+      )}
       {pick && (
         <Dialog onClose={() => setPick(null)} title="Add to playlist">
           <h3 className="dlg-title">Add to playlist</h3>
@@ -356,7 +386,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </Dialog>
       )}
       {lm && open && (
-        <Dialog onClose={() => setLm(false)} title="Playlist options">
+        <Dialog onClose={() => setLm(false)} title="Playlist options" small>
           <div className="dlg-list">
             <button onClick={() => { setLm(false); editList(open); }}><Icon n="edit" size={18} />Edit details</button>
             <button className="danger" onClick={() => { setLm(false); setDel(open); }}><Icon n="trash" size={18} />Delete playlist</button>
@@ -364,12 +394,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </Dialog>
       )}
       {del && (
-        <Dialog onClose={() => setDel(null)} title="Delete playlist">
+        <Dialog onClose={() => setDel(null)} title="Delete playlist" small>
           <h3 className="dlg-title">Delete {del.name}?</h3>
           <p className="mute">The playlist and its cover are removed. Your liked songs stay as they are.</p>
           <div className="dlg-actions">
             <button className="btn" autoFocus onClick={() => setDel(null)}>Cancel</button>
-            <button className="btn solid danger" onClick={async () => { await api('/api/playlists/' + del.id, 'DELETE'); setDel(null); setOpen(null); loadLists(); say('Playlist deleted'); router.replace('/library'); }}>Delete playlist</button>
+            <button className="btn solid danger" onClick={async () => { await api('/api/playlists/' + del.id, 'DELETE'); setDel(null); loadLists(); say('Playlist deleted'); if (pathname === '/playlist/' + del.id) { setOpen(null); router.replace('/library'); } }}>Delete playlist</button>
           </div>
         </Dialog>
       )}

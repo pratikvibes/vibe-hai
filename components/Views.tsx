@@ -21,11 +21,11 @@ if (typeof document !== 'undefined' && !(window as any).__vhAnchor) {
   }, true);
 }
 
-const GAP = 6, EDGE = 8;
+const GAP = 4, EDGE = 8;
 /* The desktop UI runs under html{zoom:.9}. getBoundingClientRect() and window.inner* are in screen pixels, but
    left/top on a fixed box are scaled by the zoom, so using them raw puts pop-ups too far left/up. Divide by this. */
 export const pageZoom = () => { const z = parseFloat(getComputedStyle(document.documentElement).zoom); return z > 0 ? z : 1; };
-export function Dialog({ onClose, title, children, wide }: any) {
+export function Dialog({ onClose, title, children, wide, small }: any) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number; maxH: number; origin: string; up: boolean } | null>(null);
   const [out, setOut] = useState(false);
@@ -64,7 +64,7 @@ export function Dialog({ onClose, title, children, wide }: any) {
 
   return (
     <div className="scrim" onMouseDown={close}>
-      <div ref={box} className={'dialog dd' + (wide ? ' wide' : '') + (out ? ' out' : '') + (pos?.up ? ' up' : '')} role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()}
+      <div ref={box} className={'dialog dd' + (wide ? ' wide' : '') + (small ? ' sm' : '') + (out ? ' out' : '') + (pos?.up ? ' up' : '')} role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()}
         style={pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxH, transformOrigin: pos.origin } : { left: 0, top: 0, visibility: 'hidden' }}>
         {children}
       </div>

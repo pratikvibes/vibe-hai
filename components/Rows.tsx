@@ -5,6 +5,7 @@ import Icon from './Icon';
 import Logo from './Logo';
 import { useApp } from './AppProvider';
 import { ago, fmt, type T } from '@/lib/types';
+import type { Sortable } from './useSortable';
 import { coverStyle, coverUrl, coverInitial } from '@/lib/cover';
 
 export const CATS = ['Classic', '90s', 'New', 'Instrumental', 'Lo-fi', 'Bollywood', 'Acoustic', 'Hip hop'];
@@ -33,12 +34,13 @@ export function THead({ dated = false }: { dated?: boolean }) {
 }
 
 /** One song row. `onPlay` decides what a click does (search / liked / playlist). */
-export function Row({ t, i, ctx, onPlay, dated = false }: { t: T; i: number; ctx: 'search' | 'queue' | 'liked' | 'list'; onPlay: () => void; dated?: boolean }) {
+export function Row({ t, i, ctx, onPlay, dated = false, sort }: { t: T; i: number; ctx: 'search' | 'queue' | 'liked' | 'list'; onPlay: () => void; dated?: boolean; sort?: Sortable }) {
   const { track, playing, liked, like, setMenu, openMenu } = useApp();
   const isCur = track?.id === t.id;
   const lk = liked(t.id);
   const timer = useRef<any>(null), long = useRef(false);
   const down = (e: React.PointerEvent) => {
+    if (sort) return sort.down(e, i, () => setMenu({ t, i, ctx })); // drag to reorder (hold first on touch); a plain hold-and-release still opens the menu
     if (e.pointerType !== 'touch') return;
     long.current = false; clearTimeout(timer.current);
     timer.current = setTimeout(() => { long.current = true; setMenu({ t, i, ctx }); }, 500);
@@ -47,12 +49,13 @@ export function Row({ t, i, ctx, onPlay, dated = false }: { t: T; i: number; ctx
   const play = () => { if (long.current) { long.current = false; return; } onPlay(); };
   return (
     <div className={'row' + (dated ? ' dated' : '') + (isCur ? ' cur on' : '')} style={{ ['--i' as any]: Math.min(i, 14) }}
+      data-srow={sort ? i : undefined} onDragStart={sort ? (e) => e.preventDefault() : undefined}
       onPointerDown={down} onPointerUp={cancel} onPointerLeave={cancel} onPointerCancel={cancel} onContextMenu={(e) => { if ((e.nativeEvent as any).pointerType === 'touch') e.preventDefault(); else openMenu(t, i, ctx, e); }}>
       <button className="num" onClick={play} aria-label={`Play ${t.title} by ${t.artist}`}>
         {isCur ? <span className={'eq' + (playing ? '' : ' off')} aria-hidden="true"><i /><i /><i /></span> : <><span className="n">{i + 1}</span><span className="hov"><Icon n="play" solid size={16} /></span></>}
       </button>
       <div className="tt" onClick={play}>
-        <img src={t.thumb} alt="" loading="lazy" decoding="async" width={44} height={44} />
+        <img src={t.thumb} alt="" loading="lazy" decoding="async" width={44} height={44} draggable={false} />
         <div className="info"><b>{t.title}</b><span>{t.artist}{t.duration ? <em className="pd"> &middot; {fmt(t.duration)}</em> : null}</span></div>
       </div>
       {dated && <span className="added">{ago(t.added)}</span>}

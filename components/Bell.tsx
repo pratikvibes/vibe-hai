@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import Icon from './Icon';
 import { Dialog } from './Views';
+import { SkelActivity } from './Skeletons';
 import { api } from '@/lib/types';
 
 const ICON: Record<string, string> = { playlist_created: 'plus', playlist_deleted: 'trash', followed_you: 'user', you_followed: 'check', collab_joined: 'library', collab_added_you: 'library' };
@@ -44,7 +45,7 @@ export default function Bell() {
       {open && (
         <Dialog onClose={() => setOpen(false)} title="Activity" wide>
           <div className="act-h"><h3 className="dlg-title">Activity</h3><span className="mute small">Last 30 days</span></div>
-          {!items ? <p className="mute pad">Loading...</p> : !items.length ? <p className="mute pad act-e">Nothing yet. Playlists, follows and collaborators show up here.</p> : (
+          {!items ? <SkelActivity /> : !items.length ? <p className="mute pad act-e">Nothing yet. Playlists, follows and collaborators show up here.</p> : (
             <ul className="act">
               {items.map((a) => {
                 const h = href(a), body = (<><span className="ai"><Icon n={ICON[a.kind] || 'note'} size={16} /></span><span className="at"><Line a={a} /></span><time>{when(a.created_at)}</time></>);

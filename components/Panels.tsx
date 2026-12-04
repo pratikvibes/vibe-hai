@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from './Icon';
 import CdPlayer from './CdPlayer';
+import { useSortable } from './useSortable';
 import type { Line, Lyr, T } from '@/lib/types';
 
 /* index of the line being sung at time t (binary search) */
@@ -111,8 +112,7 @@ export function LyricsPanel({ track, lyr, cur, offset, setOffset, onSeek, onClos
 
 /* ---------- right panel / page: Queue ---------- */
 export function QueuePanel({ queue, idx, playing, loading, ctxName, onGo, onMove, onRemove, onClear, onMore, onClose }: any) {
-  const [over, setOver] = useState<number | null>(null);
-  const from = useRef<number | null>(null);
+  const sort = useSortable(true, onMove);
   const cur: T | undefined = queue[idx];
   const rest = queue.map((t: T, i: number) => ({ t, i })).filter((x: any) => x.i > idx);
   const mine = rest.filter((x: any) => !x.t.auto);
@@ -120,12 +120,12 @@ export function QueuePanel({ queue, idx, playing, loading, ctxName, onGo, onMove
   const auto = rest.filter((x: any) => x.t.auto);
 
   const row = ({ t, i }: { t: T; i: number }) => (
-    <div key={t.id + '-' + i} className={'qrow' + (over === i ? ' over' : '') + (t.auto ? ' auto' : '')} draggable
-      onDragStart={() => { from.current = i; }} onDragOver={(e) => { e.preventDefault(); setOver(i); }} onDragLeave={() => setOver(null)}
-      onContextMenu={(e) => onMore(t, i, e)} onDrop={() => { if (from.current !== null) onMove(from.current, i); from.current = null; setOver(null); }} onDragEnd={() => { from.current = null; setOver(null); }}>
+    <div key={t.id + '-' + i} className={'qrow' + (t.auto ? ' auto' : '')} data-srow={i}
+      onPointerDown={(e) => sort.down(e, i, () => onMore(t, i))} onDragStart={(e) => e.preventDefault()}
+      onContextMenu={(e) => { if ((e.nativeEvent as any).pointerType === 'touch') e.preventDefault(); else onMore(t, i, e); }}>
       <span className="grip" aria-hidden="true"><Icon n="grip" size={16} /></span>
       <button className="qplay" onClick={() => onGo(i)} aria-label={`Play ${t.title}`}>
-        <img src={t.thumb} alt="" loading="lazy" /><span className="qp"><Icon n="play" solid size={16} /></span>
+        <img src={t.thumb} alt="" loading="lazy" draggable={false} /><span className="qp"><Icon n="play" solid size={16} /></span>
       </button>
       <div className="info" onClick={() => onGo(i)}><b>{t.title}</b><span>{t.artist}</span></div>
       <div className="qact">

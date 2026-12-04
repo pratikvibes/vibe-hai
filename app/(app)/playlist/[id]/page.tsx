@@ -9,16 +9,27 @@ import { useApp, useTitle } from '@/components/AppProvider';
 import { Cover, Empty, OwnerRow, Row, SkelHero, SkelRows, THead, countOf } from '@/components/Rows';
 import { AddSongs, Dialog } from '@/components/Views';
 import { usePlaylist } from '@/components/usePlaylist';
+import { useSortable } from '@/components/useSortable';
 import { useDominant } from '@/components/useDominant';
 import { api, total, MAX_LIST, type T } from '@/lib/types';
 
 export default function PlaylistPage() {
   const id = +(useParams().id as string);
   const router = useRouter();
-  const { playNow, setShuffle, setDel, editList, loadLists, openList, say, mob } = useApp();
+  const { playNow, setShuffle, setDel, editList, loadLists, openList, setOpen, say, mob } = useApp();
   const { pl, missing, loading } = usePlaylist(id);
   const [share, setShare] = useState(false); const [menu, setMenu] = useState(false); const [adding, setAdding] = useState(false);
   useTitle(pl ? `${pl.name} · Vibe Hai` : 'Playlist · Vibe Hai');
+  // drag a song (PC) or hold + drag (phone) to change its place; the new order is saved for everyone who can see the playlist
+  const reorder = async (from: number, to: number) => {
+    if (!pl || from === to) return;
+    const next = [...pl.tracks]; const [it] = next.splice(from, 1); next.splice(to, 0, it);
+    setOpen({ ...pl, tracks: next });
+    const d = await api(`/api/playlists/${id}/tracks`, 'PATCH', { order: next.map((t: T) => t.row) });
+    if (d.error) { say(d.error); openList(id); return; }
+    if (from === 0 || to === 0) loadLists();
+  };
+  const sort = useSortable(!!pl && pl.role !== 'viewer', reorder);
   const hue0 = useDominant(pl ? coverUrl(pl) : null); // header colour from the playlist picture
   const hue = pl && !coverUrl(pl) ? gradientRgb(pl.id) : hue0; // generated cover: tint from its own gradient
 
@@ -53,9 +64,6 @@ export default function PlaylistPage() {
         {role !== 'viewer' && <button className="ib lg" onClick={() => setMenu(true)} aria-label="Playlist options" aria-haspopup="menu"><Icon n="more" size={26} /></button>}
         {role === 'viewer' && <button className={'btn sm' + (pl.saved ? '' : ' solid')} onClick={toggleSave} aria-pressed={!!pl.saved}><Icon n={pl.saved ? 'check' : 'plus'} size={16} />{pl.saved ? 'Saved' : 'Save to library'}</button>}
       </div>
-      <div className="pills">
-        {canAdd && <button className="pill" onClick={add}><Icon n="plus" size={16} />Add</button>}
-      </div>
       </div>
       {share && <SharePanel pl={pl} onClose={() => setShare(false)} />}
       {adding && (
@@ -66,18 +74,17 @@ export default function PlaylistPage() {
         </Dialog>
       )}
       {menu && (
-        <Dialog onClose={() => setMenu(false)} title="Playlist options">
-          <div className="dd-head"><Cover p={pl} size={20} /><div><b>{pl.name}</b><span>{kind}</span></div></div>
+        <Dialog onClose={() => setMenu(false)} title="Playlist options" small>
           <div className="dlg-list pro" role="menu">
-            {canAdd && <button role="menuitem" onClick={() => { setMenu(false); add(); }}><Icon n="plus" size={18} />Add songs</button>}
-            {role === 'owner' && <button role="menuitem" onClick={() => { setMenu(false); editList(pl); }}><Icon n="edit" size={18} />Name &amp; details</button>}
-            <button role="menuitem" onClick={() => { setMenu(false); setShare(true); }}><Icon n={pl.is_public ? 'eye' : 'lock'} size={18} />{role === 'owner' ? 'Share & visibility' : 'Collaborators'}<small>{pl.is_public ? 'Public' : 'Private'}</small></button>
-            {role === 'owner' && <><i className="dd-sep" /><button role="menuitem" className="danger" onClick={() => { setMenu(false); setDel(pl); }}><Icon n="trash" size={18} />Delete playlist</button></>}
+            {canAdd && <button role="menuitem" onClick={() => { setMenu(false); add(); }}><Icon n="plus" size={17} />Add songs</button>}
+            {role === 'owner' && <button role="menuitem" onClick={() => { setMenu(false); editList(pl); }}><Icon n="edit" size={17} />Name &amp; details</button>}
+            <button role="menuitem" onClick={() => { setMenu(false); setShare(true); }}><Icon n={pl.is_public ? 'eye' : 'lock'} size={17} />{role === 'owner' ? 'Share & visibility' : 'Collaborators'}<small>{pl.is_public ? 'Public' : 'Private'}</small></button>
+            {role === 'owner' && <><i className="dd-sep" /><button role="menuitem" className="danger" onClick={() => { setMenu(false); setDel(pl); }}><Icon n="trash" size={17} />Delete playlist</button></>}
           </div>
         </Dialog>
       )}
-      {n > 0 && <><THead dated />{pl.tracks.map((t: T, i: number) => <Row key={t.row} t={t} i={i} ctx="list" dated onPlay={() => playNow(pl.tracks, i, pl.name, true)} />)}</>}
-      {!n && <p className="mute pad">{!canAdd ? 'This playlist is empty.' : 'This playlist is empty. Tap Add to find songs.'}</p>}
+      {n > 0 && <><THead dated />{pl.tracks.map((t: T, i: number) => <Row key={t.row} t={t} i={i} ctx="list" dated sort={canAdd ? sort : undefined} onPlay={() => playNow(pl.tracks, i, pl.name, true)} />)}</>}
+      {!n && <p className="mute pad">{!canAdd ? 'This playlist is empty.' : 'This playlist is empty. Use the \u22EF menu above to add songs.'}</p>}
     </>
   );
 }

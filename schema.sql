@@ -23,6 +23,8 @@ CREATE INDEX IF NOT EXISTS playlist_tracks_list_idx ON playlist_tracks(playlist_
 CREATE INDEX IF NOT EXISTS likes_user_idx ON likes(user_id, created_at);
 
 ALTER TABLE playlist_tracks ADD COLUMN IF NOT EXISTS added_at TIMESTAMPTZ DEFAULT now();
+-- song order inside a playlist (NULL = newly added, goes last)
+ALTER TABLE playlist_tracks ADD COLUMN IF NOT EXISTS pos INT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT;
 ALTER TABLE queue ADD COLUMN IF NOT EXISTS pos INT DEFAULT 0;

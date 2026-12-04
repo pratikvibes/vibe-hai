@@ -1,6 +1,8 @@
 /* Login / signup: lyrics-wall brand panel + logo on the form side */
 
 .auth2-brand.wall{display:block;position:relative;padding:0;overflow:hidden;
+  --cd:min(62.7vw,112dvh);            /* record diameter (56vw panel x 112%, or 112% of height) */
+  --cd-r:calc(var(--cd) / 2);          /* record radius, used to start the lyrics just outside the disc */
   background:
     radial-gradient(55% 45% at 0% 6%,rgba(255,90,69,.34),transparent 70%),
     radial-gradient(55% 45% at 0% 100%,rgba(47,194,168,.30),transparent 70%),
@@ -8,7 +10,7 @@
     #07070A}
 
 /* the record: centre sits on the left edge, so about half of it shows */
-.wcd{position:absolute;left:0;top:50%;width:min(112%,112dvh);aspect-ratio:1;transform:translate(-52%,-50%);border-radius:50%;
+.wcd{position:absolute;left:0;top:50%;width:var(--cd);aspect-ratio:1;transform:translate(-52%,-50%);border-radius:50%;
   background:repeating-radial-gradient(circle at 50% 50%,#0a0a0e 0 1.5px,#16161c 1.5px 3px),#0a0a0d;
   box-shadow:0 0 0 1.5px rgba(255,255,255,.07),0 -50px 150px -30px rgba(255,90,69,.6),0 60px 150px -30px rgba(47,194,168,.55)}
 .wcd::before{content:"";position:absolute;inset:0;border-radius:50%;padding:2.5px;pointer-events:none;
@@ -26,13 +28,16 @@
 .auth2.fast .wcd-sheen,.auth2.fast .wcd-label{animation-duration:.9s}
 
 
-/* the lyrics wall */
-.wall-lines{position:absolute;inset:-9% 0 9% 46%;--lh:clamp(70px,11dvh,118px);pointer-events:none;
-  -webkit-mask-image:linear-gradient(90deg,#000 60%,transparent 98%);mask-image:linear-gradient(90deg,#000 60%,transparent 98%)}
-.wall-flat{position:absolute;inset:0}
-.wl{position:absolute;left:0;top:50%;margin:0;white-space:nowrap;color:rgba(255,255,255,.92);
-  font:italic 800 clamp(26px,2.7vw,44px)/1.1 var(--fd);letter-spacing:-.02em;
-  transform:translateY(calc(-50% + var(--d) * var(--lh)));opacity:var(--o);
+/* the lyrics wall: every line sits on a spoke that radiates from the record's centre
+   (top lines tilt up, middle one flat, bottom ones tilt down) and starts just outside the disc */
+.wall-lines{position:absolute;inset:0;pointer-events:none;
+  -webkit-mask-image:linear-gradient(90deg,#000 72%,transparent 99%);mask-image:linear-gradient(90deg,#000 72%,transparent 99%)}
+.wall-flat{position:absolute;left:calc(var(--cd) * -.02);top:50%;width:0;height:0}   /* = centre of the record */
+.wl{position:absolute;left:0;top:0;margin:0;white-space:nowrap;color:rgba(255,255,255,.92);
+  font:italic 800 clamp(20px,2.1vw,32px)/1.1 var(--fd);letter-spacing:-.02em;
+  transform-origin:0 50%;
+  transform:rotate(calc(var(--d) * 8deg)) translateX(calc(var(--cd-r) + clamp(24px,3vw,44px))) translateY(-50%);
+  opacity:var(--o);
   transition:transform .85s cubic-bezier(.22,1,.36,1),opacity .85s}
 .wl span{display:block;transition:opacity .6s}
 .wl b{position:absolute;inset:0;font:inherit;opacity:0;transition:opacity .6s;
@@ -40,9 +45,9 @@
   filter:drop-shadow(0 0 22px rgba(255,90,69,.5))}
 .wl.on span{opacity:0}.wl.on b{opacity:1}
 
-.wall-foot{position:absolute;right:clamp(24px,4vw,56px);bottom:clamp(20px,4vh,44px);z-index:3;display:grid;justify-items:center;gap:8px;max-width:calc(100% - 48px)}
-.wall-foot .auth2-tag{margin:0;text-align:center;text-shadow:0 2px 24px rgba(0,0,0,.8)}
-.wall-foot .auth2-copy{margin:0;text-align:center}
+.wall-foot{position:absolute;right:clamp(20px,3vw,44px);bottom:clamp(18px,3.5vh,36px);z-index:3;display:grid;justify-items:end;gap:6px;max-width:55%}
+.wall-foot .auth2-tag{margin:0;text-align:right;font-size:clamp(14px,1.35vw,19px);line-height:1.25;text-shadow:0 2px 24px rgba(0,0,0,.8)}
+.wall-foot .auth2-copy{margin:0;text-align:right;font-size:12px}
 
 /* logo now lives above the form, on the right */
 .auth2-wrap{width:min(400px,100%);margin:auto;display:grid;gap:clamp(18px,3.2vh,34px);justify-items:center}

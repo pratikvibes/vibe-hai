@@ -232,3 +232,21 @@ export default function ShellSkeleton() {
     </div>
   );
 }
+
+/** Bell drop-down: same rows as the real activity list (round icon, two text lines, time), so nothing jumps when it loads. */
+export function SkelActivity({ n = 5 }: { n?: number }) {
+  return (
+    <ul className="act act-skel" aria-busy="true">
+      <li className="vh" role="status">Loading activity</li>
+      {range(n).map((i) => (
+        <li key={i} style={vi(i)}>
+          <div>
+            <i className="sk ai-sk" />
+            <span className="at-sk"><i className="sk l1" style={w(88 - (i % 3) * 14)} /><i className="sk l2" style={w(46 + (i % 2) * 12)} /></span>
+            <i className="sk t-sk" />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}

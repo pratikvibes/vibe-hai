@@ -1147,3 +1147,39 @@ a.person:hover{background:var(--bg-3)}
 .act time{color:var(--text-3);font-size:12.5px;font-variant-numeric:tabular-nums}
 .act-e{padding:12px 4px}
 .bell-dot{position:absolute;top:8px;right:9px;width:10px;height:10px;border-radius:50%;background:#FF3B4E;box-shadow:0 0 0 2px var(--bg-0),0 0 8px rgba(255,59,78,.7)}
+
+/* ---------- compact pop-ups that open next to the button, above the player / full-screen player ---------- */
+.scrim{z-index:95}
+.ctxm{z-index:95}
+@media (min-width:600px){
+  .dialog{padding:10px;gap:10px;border-radius:14px}
+  .dialog.wide{width:min(372px,calc(100vw - 16px))}
+  .dialog.sm{width:min(236px,calc(100vw - 16px));padding:6px;gap:6px}
+  .dialog.sm .dlg-list{gap:1px}
+  .dialog.sm .dlg-list button{min-height:36px;padding:6px 10px;gap:10px;font-size:13.5px;border-radius:9px}
+  .dialog.sm .dlg-list button small{font-size:11.5px}
+  .dialog.sm .dd-sep{margin:4px 6px}
+  .dialog.sm .dlg-title{font-size:15px;margin:4px 6px 0}
+  .dialog.sm p.mute{font-size:13px;margin:0 6px;line-height:1.4}
+  .dialog.sm .dlg-actions{gap:6px;padding:2px 2px 2px}
+  .dialog.sm .dlg-actions .btn{min-height:34px;padding:0 14px;font-size:13px}
+  .dialog.wide .sh-h{margin:12px 0 2px}
+  .dialog.wide .sh-note{margin:0 0 10px;font-size:12.5px}
+}
+
+/* ---------- drag to reorder songs (PC: drag, phone: hold then drag) ---------- */
+[data-srow]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.row[data-srow],.qrow[data-srow]{transition:background var(--d-fast),translate .16s var(--ease)}
+.row.lift,.qrow.lift{background:var(--bg-3);scale:.985}
+.row.drag,.qrow.drag{z-index:8;background:var(--bg-3);scale:1.01;box-shadow:0 12px 32px rgba(0,0,0,.55),0 0 0 1px var(--line-strong);transition:background var(--d-fast)!important}
+.row.drag *,.qrow.drag *{pointer-events:none}
+body.is-sorting,body.is-sorting *{cursor:grabbing!important}
+body.is-sorting{-webkit-user-select:none;user-select:none}
+
+/* ---------- bell: loading skeleton ---------- */
+.act-skel li{animation:enter .3s var(--ease) both;animation-delay:calc(var(--i,0)*40ms)}
+.act-skel li>div{pointer-events:none}
+.act-skel .ai-sk{width:32px;height:32px;border-radius:50%}
+.act-skel .at-sk{display:grid;gap:8px}
+.act-skel .at-sk .sk{height:12px;margin:0}
+.act-skel .t-sk{width:22px;height:10px}

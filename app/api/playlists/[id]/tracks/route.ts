@@ -20,3 +20,13 @@ export async function DELETE(req: Request, { params }: any) {
   await sql`DELETE FROM playlist_tracks WHERE id=${new URL(req.url).searchParams.get('row')} AND playlist_id=${params.id}`;
   return json({ ok: true });
 }
+export async function PATCH(req: Request, { params }: any) {
+  // save a new song order: body { order: [row id, row id, ...] } (first = top of the playlist)
+  const uid = await getUserId(); if (!uid) return unauth();
+  if (!(await owns(uid, params.id))) return json({ error: 'Not found' }, 404);
+  const b = await req.json().catch(() => null);
+  const ids: number[] = Array.isArray(b?.order) ? b.order.map(Number) : [];
+  if (!ids.length || ids.length > MAX_LIST || ids.some((n) => !Number.isInteger(n)) || new Set(ids).size !== ids.length) return json({ error: 'Bad order' }, 400);
+  await sql`UPDATE playlist_tracks t SET pos=v.p FROM unnest(${ids}::int[]) WITH ORDINALITY AS v(id,p) WHERE t.id=v.id AND t.playlist_id=${Number(params.id)}::int`;
+  return json({ ok: true });
+}

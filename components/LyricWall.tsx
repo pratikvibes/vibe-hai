@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
    scrolls like synced lyrics (the line being sung glows in the brand gradient). Purely decorative. */
 const LINES = ['Music heals everything', 'Dream a little louder', 'stay a little longer', 'Let the night play on', 'Forever starts here', 'One more song', 'Turn it up slow'];
 const N = LINES.length;
-const OPACITY = [1, 0.2, 0.1, 0];
+const OPACITY = [1, 0.28, 0.14, 0];
 
 export default function LyricWall() {
   const [n, setN] = useState(2);

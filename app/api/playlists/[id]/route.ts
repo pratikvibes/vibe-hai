@@ -4,7 +4,9 @@ export async function GET(_: Request, { params }: any) {
   const uid = await getUserId(); if (!uid) return unauth();
   const a = await access(uid, params.id); if (!a) return json({ error: 'Not found' }, 404);
   const { pl, role } = a;
-  const t = await sql`SELECT id AS row, video_id AS id, title, artist, thumb, duration, added_at AS added FROM playlist_tracks WHERE playlist_id=${pl.id} ORDER BY id`;
+  let t: any[];
+  try { t = await sql`SELECT id AS row, video_id AS id, title, artist, thumb, duration, added_at AS added FROM playlist_tracks WHERE playlist_id=${pl.id} ORDER BY pos NULLS LAST, id`; }
+  catch { t = await sql`SELECT id AS row, video_id AS id, title, artist, thumb, duration, added_at AS added FROM playlist_tracks WHERE playlist_id=${pl.id} ORDER BY id`; }
   const collabs = await sql`SELECT u.id,u.username,u.display_name,u.avatar FROM playlist_collabs c JOIN users u ON u.id=c.user_id WHERE c.playlist_id=${pl.id} ORDER BY c.created_at`;
   return json({
     id: pl.id, name: pl.name, cover: pl.cover, is_public: pl.is_public, slug: pl.is_public ? pl.slug : null, role, saved: pl.saved,
