@@ -43,7 +43,7 @@ export default function Bell() {
     <>
       <button className="bell" onClick={show} aria-label={n ? 'Activity, unread' : 'Activity'} aria-haspopup="dialog"><Icon n="bell" size={22} />{n > 0 && <i className="bell-dot" aria-hidden="true" />}</button>
       {open && (
-        <Dialog onClose={() => setOpen(false)} title="Activity" wide>
+        <Dialog onClose={() => setOpen(false)} title="Activity" wide pop>
           <div className="act-h"><h3 className="dlg-title">Activity</h3><span className="mute small">Last 30 days</span></div>
           {!items ? <SkelActivity /> : !items.length ? <p className="mute pad act-e">Nothing yet. Playlists, follows and collaborators show up here.</p> : (
             <ul className="act">
