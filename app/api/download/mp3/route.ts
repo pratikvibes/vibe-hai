@@ -1,4 +1,5 @@
 import { getUserId, json, unauth } from '@/lib/auth';
+import { findJioSaavnAudio } from '@/lib/jiosaavn';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -357,38 +358,59 @@ export async function GET(req: Request) {
   }
 
   // 2. Fallback path: Resolve direct audio stream & proxy bytes to browser for client-side MP3 encoding
-  let candidates = await candidatesFromInnerTube(id);
-  if (!candidates.length) candidates = await candidatesFromPiped(id);
-  if (!candidates.length) candidates = await candidatesFromInvidious(id);
+  const tryCandidates = async (list: AudioCandidate[]) => {
+    const ranked = pickBestCandidates(list, Number(q));
+    for (const cand of ranked.slice(0, 6)) {
+      try {
+        const r = await fetch(cand.url, {
+          headers: cand.headers || { 'User-Agent': UA_WEB },
+          signal: AbortSignal.any([req.signal, AbortSignal.timeout(45000)]),
+        });
+        if (!r.ok || !r.body) continue;
 
-  const ranked = pickBestCandidates(candidates, Number(q));
-  for (const cand of ranked.slice(0, 6)) {
-    try {
-      const r = await fetch(cand.url, {
-        headers: cand.headers || { 'User-Agent': UA_WEB },
-        signal: AbortSignal.any([req.signal, AbortSignal.timeout(45000)]),
-      });
-      if (!r.ok || !r.body) continue;
+        const mime = (r.headers.get('content-type')?.split(';')[0].trim() || cand.mime || 'audio/mp4').toLowerCase();
+        if (!mime.startsWith('audio/') && mime !== 'application/octet-stream') continue;
 
-      const mime = (r.headers.get('content-type')?.split(';')[0].trim() || cand.mime || 'audio/mp4').toLowerCase();
-      if (!mime.startsWith('audio/') && mime !== 'application/octet-stream') continue;
+        const isMp3 = mime === 'audio/mpeg' || mime === 'audio/mp3';
+        const verified = await verifyAndWrapStream(r.body, isMp3 ? 'mp3' : 'raw', 2048);
+        if (!verified) continue;
 
-      const isMp3 = mime === 'audio/mpeg' || mime === 'audio/mp3';
-      const verified = await verifyAndWrapStream(r.body, isMp3 ? 'mp3' : 'raw', 2048);
-      if (!verified) continue;
+        const outHeaders = new Headers({
+          'Content-Type': mime,
+          'Content-Disposition': contentDisposition(`${baseName}.${isMp3 ? 'mp3' : 'audio'}`),
+          'X-Audio-Format': isMp3 ? 'mp3' : 'raw',
+          'X-Audio-Mime': mime,
+          'X-Download-Mode': 'fallback',
+          'Cache-Control': 'no-store',
+        });
+        const len = r.headers.get('content-length');
+        if (len) outHeaders.set('Content-Length', len);
+        return new Response(verified, { status: 200, headers: outHeaders });
+      } catch {}
+    }
+    return null;
+  };
 
-      const outHeaders = new Headers({
-        'Content-Type': mime,
-        'Content-Disposition': contentDisposition(`${baseName}.${isMp3 ? 'mp3' : 'audio'}`),
-        'X-Audio-Format': isMp3 ? 'mp3' : 'raw',
-        'X-Audio-Mime': mime,
-        'X-Download-Mode': 'fallback',
-        'Cache-Control': 'no-store',
-      });
-      const len = r.headers.get('content-length');
-      if (len) outHeaders.set('Content-Length', len);
-      return new Response(verified, { status: 200, headers: outHeaders });
-    } catch {}
+  const ytCandidates = await candidatesFromInnerTube(id);
+  const ytResp = ytCandidates.length ? await tryCandidates(ytCandidates) : null;
+  if (ytResp) return ytResp;
+
+  const pipedCandidates = await candidatesFromPiped(id);
+  const pipedResp = pipedCandidates.length ? await tryCandidates(pipedCandidates) : null;
+  if (pipedResp) return pipedResp;
+
+  const invCandidates = await candidatesFromInvidious(id);
+  const invResp = invCandidates.length ? await tryCandidates(invCandidates) : null;
+  if (invResp) return invResp;
+
+  if (title) {
+    const saavn = await findJioSaavnAudio(title, artist, Number(q));
+    if (saavn) {
+      const saavnResp = await tryCandidates([
+        { url: saavn.url, mime: 'audio/mp4', bitrate: saavn.bitrate, headers: { 'User-Agent': UA_WEB } },
+      ]);
+      if (saavnResp) return saavnResp;
+    }
   }
 
   return json(
