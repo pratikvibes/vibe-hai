@@ -12,6 +12,66 @@ export const BITRATES: { kbps: Bitrate; label: string; desc: string; tag?: strin
   { kbps: 320, label: '320 kbps', desc: 'Studio MP3 · Best clarity' },
 ];
 
+export class DownloadError extends Error {
+  code: string;
+  canFallback: boolean;
+  retryAfter?: number;
+  detail?: string;
+
+  constructor(
+    message: string,
+    opts: { code?: string; canFallback?: boolean; retryAfter?: number; detail?: string } = {},
+  ) {
+    super(message);
+    this.name = 'DownloadError';
+    this.code = opts.code || 'unknown';
+    this.canFallback = !!opts.canFallback;
+    this.retryAfter = opts.retryAfter;
+    this.detail = opts.detail;
+  }
+}
+
+export function mapDownloadError(code?: string, serverMessage?: string): string {
+  switch (code) {
+    case 'bot_check':
+      return 'YouTube asked for a bot check on the server.';
+    case 'age_restricted':
+      return 'This song is age-restricted on YouTube.';
+    case 'unavailable':
+      return 'This video is unavailable or private.';
+    case 'rate_limited':
+      return 'YouTube slowed down our server temporarily. Retrying shortly...';
+    case 'busy':
+      return 'Server is busy converting other songs. Please wait a moment.';
+    case 'timeout':
+      return 'Conversion took too long. Try again.';
+    case 'no_exact_match':
+      return 'No exact match was found on fallback sources.';
+    case 'youtube_failed':
+      return 'YouTube blocked this download.';
+    case 'worker_unconfigured':
+      return 'MP3 download server is not configured.';
+    default:
+      return serverMessage || 'YouTube blocked this download.';
+  }
+}
+
+export function formatSourceName(source?: string | null): string {
+  if (!source) return '';
+  switch (source.toLowerCase()) {
+    case 'jiosaavn':
+      return 'JioSaavn';
+    case 'audius':
+      return 'Audius';
+    case 'hearthis':
+      return 'HearThis';
+    case 'youtube':
+      return 'YouTube';
+    default:
+      return source;
+  }
+}
+
 export function estimateBytes(durationSecs: number, kbps: Bitrate): number {
   const secs = durationSecs > 0 ? durationSecs : 210; // default ~3:30 if duration unavailable
   return Math.round((secs * kbps * 1000) / 8);
@@ -33,6 +93,24 @@ export function safeFileName(track: Pick<T, 'id' | 'title' | 'artist'>): string 
       .trim()
       .slice(0, 120) || track.id
   );
+}
+
+function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 function floatToInt16(input: Float32Array): Int16Array {
@@ -111,7 +189,7 @@ function attachId3Tags(mp3Buffer: ArrayBuffer, track: T, coverBytes: ArrayBuffer
     writer.setFrame('TALB', 'Vibe Hai');
     if (coverBytes && coverBytes.byteLength > 0) {
       writer.setFrame('APIC', {
-        type: 3 as any, // CoverFront (0x03)
+        type: 3 as any,
         data: coverBytes,
         description: 'Cover',
       });
@@ -123,39 +201,125 @@ function attachId3Tags(mp3Buffer: ArrayBuffer, track: T, coverBytes: ArrayBuffer
   }
 }
 
+async function requestSignedUrl(
+  track: T,
+  bitrate: Bitrate,
+  embedTags: boolean,
+  fallback: boolean,
+  signal: AbortSignal,
+): Promise<string> {
+  const res = await fetch('/api/download/ticket', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      id: track.id,
+      q: bitrate,
+      title: track.title || '',
+      artist: track.artist || '',
+      duration: track.duration || 0,
+      tags: embedTags,
+      fallback,
+    }),
+    signal,
+  });
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    const code = body?.code || (res.status === 401 ? 'unauthorized' : 'unknown');
+    throw new DownloadError(mapDownloadError(code, body?.error || body?.message), {
+      code,
+      detail: body?.detail,
+    });
+  }
+
+  const data = await res.json();
+  if (!data?.url) {
+    throw new DownloadError('Could not obtain download ticket.', { code: 'unknown' });
+  }
+  return data.url;
+}
+
+const TRANSIENT_CODES = new Set(['busy', 'rate_limited', 'timeout']);
+
 export async function fetchTrackMp3Blob(
   track: T,
   bitrate: Bitrate,
   embedTags: boolean,
   onProgress: (pct: number, stage: 'resolving' | 'fetching' | 'encoding') => void,
   signal: AbortSignal,
-): Promise<{ blob: Blob; filename: string; mode: 'worker' | 'fallback' }> {
+  options?: { fallback?: boolean },
+): Promise<{
+  blob: Blob;
+  filename: string;
+  mode: 'worker' | 'fallback';
+  matchedSource?: string;
+  matchedTitle?: string;
+}> {
+  const useFallback = !!options?.fallback;
   onProgress(4, 'resolving');
-  const url = `/api/download/mp3?id=${encodeURIComponent(track.id)}&q=${bitrate}&title=${encodeURIComponent(track.title || '')}&artist=${encodeURIComponent(track.artist || '')}`;
-  const coverPromise = embedTags ? fetchCoverBytes(track.id, signal) : Promise.resolve(null);
 
-  const resolveStart = Date.now();
-  const resolveTimer = setInterval(() => {
-    if (signal.aborted) return;
-    const elapsed = Date.now() - resolveStart;
-    const pct = Math.min(24, 4 + Math.round((1 - Math.exp(-elapsed / 5500)) * 20));
-    onProgress(pct, 'resolving');
-  }, 350);
+  let res: Response | null = null;
+  let lastErr: DownloadError | null = null;
 
-  let res: Response;
-  try {
-    res = await fetch(url, { signal });
-  } finally {
-    clearInterval(resolveTimer);
-  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const workerUrl = await requestSignedUrl(track, bitrate, embedTags, useFallback, signal);
 
-  if (!res.ok) {
+    const resolveStart = Date.now();
+    const resolveTimer = setInterval(() => {
+      if (signal.aborted) return;
+      const elapsed = Date.now() - resolveStart;
+      const pct = Math.min(24, 4 + Math.round((1 - Math.exp(-elapsed / 6000)) * 20));
+      onProgress(pct, 'resolving');
+    }, 350);
+
+    try {
+      res = await fetch(workerUrl, { signal });
+    } catch (err: any) {
+      clearInterval(resolveTimer);
+      if (err?.name === 'AbortError') throw err;
+      const netErr = new DownloadError('Could not reach the download server. Try again.', {
+        code: 'timeout',
+        retryAfter: 3,
+      });
+      if (attempt === 0) {
+        lastErr = netErr;
+        await sleepAbortable(3000, signal);
+        continue;
+      }
+      throw netErr;
+    } finally {
+      clearInterval(resolveTimer);
+    }
+
+    if (res.ok) break;
+
     const errBody = await res.json().catch(() => null);
-    throw new Error(errBody?.error || 'Download failed');
+    const code = errBody?.code || (res.status === 429 ? 'rate_limited' : res.status === 503 ? 'busy' : 'youtube_failed');
+    const errObj = new DownloadError(mapDownloadError(code, errBody?.message || errBody?.error), {
+      code,
+      canFallback: !!errBody?.canFallback,
+      retryAfter: Number(errBody?.retryAfter) || undefined,
+      detail: errBody?.detail,
+    });
+
+    if (attempt === 0 && TRANSIENT_CODES.has(code)) {
+      lastErr = errObj;
+      const waitSec = Math.min(12, Math.max(2, errObj.retryAfter || (code === 'busy' ? 5 : 3)));
+      onProgress(6, 'resolving');
+      await sleepAbortable(waitSec * 1000, signal);
+      continue;
+    }
+    throw errObj;
   }
 
-  const audioFormat = res.headers.get('X-Audio-Format') || 'raw';
-  const mode = (res.headers.get('X-Download-Mode') === 'worker' ? 'worker' : 'fallback') as 'worker' | 'fallback';
+  if (!res || !res.ok) {
+    throw lastErr || new DownloadError('YouTube blocked this download.', { code: 'youtube_failed' });
+  }
+
+  const dlMode = (res.headers.get('X-Download-Mode') === 'worker' ? 'worker' : 'fallback') as 'worker' | 'fallback';
+  const audioFormat = res.headers.get('X-Audio-Format') || (dlMode === 'worker' ? 'mp3' : 'raw');
+  const matchedSource = res.headers.get('X-Source') || undefined;
+  const matchedTitle = res.headers.get('X-Matched-Title') || undefined;
   const contentLen = Number(res.headers.get('content-length')) || 0;
   const estTotal = estimateBytes(track.duration, bitrate);
 
@@ -171,21 +335,21 @@ export async function fetchTrackMp3Blob(
       if (value) {
         chunks.push(value);
         received += value.byteLength;
-        const denom = contentLen > 0 ? Math.max(contentLen, received) : Math.max(estTotal, Math.round(received * 1.14), 1);
+        const denom = contentLen > 0 ? contentLen : Math.max(estTotal, Math.round(received * 1.14), 1);
         const frac = Math.min(1, received / denom);
-        const mapped = audioFormat === 'mp3' ? 25 + Math.round(frac * 70) : 25 + Math.round(frac * 33);
-        onProgress(Math.min(95, Math.max(26, mapped)), 'fetching');
+        const mapped = dlMode === 'worker' || audioFormat === 'mp3' ? 25 + Math.round(frac * 72) : 25 + Math.round(frac * 33);
+        onProgress(Math.min(97, Math.max(26, mapped)), 'fetching');
       }
     }
   } else {
     const buf = new Uint8Array(await res.arrayBuffer());
     chunks.push(buf);
     received = buf.byteLength;
-    onProgress(audioFormat === 'mp3' ? 95 : 58, 'fetching');
+    onProgress(dlMode === 'worker' ? 97 : 58, 'fetching');
   }
 
   if (received < 4096) {
-    throw new Error('Audio stream was empty or incomplete. Please try again.');
+    throw new DownloadError('Audio stream was empty or incomplete. Please try again.', { code: 'unknown' });
   }
 
   const rawArray = new Uint8Array(received);
@@ -195,60 +359,48 @@ export async function fetchTrackMp3Blob(
     pos += c.byteLength;
   }
 
-  let mp3Bytes: ArrayBuffer;
-  if (audioFormat === 'mp3') {
+  // Worker already delivers single-pass MP3 with ID3v2.3 + square cover when tags=1
+  if (dlMode === 'worker' || audioFormat === 'mp3') {
     const isId3 = rawArray[0] === 0x49 && rawArray[1] === 0x44 && rawArray[2] === 0x33;
     const isSync = rawArray[0] === 0xff && (rawArray[1] & 0xe0) === 0xe0;
     if (!isId3 && !isSync) {
-      throw new Error('Server returned invalid MP3 data. Please retry.');
+      throw new DownloadError('Server returned invalid MP3 data. Please retry.', { code: 'unknown' });
     }
-    mp3Bytes = rawArray.buffer;
-    onProgress(97, 'fetching');
-  } else {
-    onProgress(59, 'encoding');
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new AudioCtx();
-    const decodeStart = Date.now();
-    const decodeTimer = setInterval(() => {
-      if (signal.aborted) return;
-      const elapsed = Date.now() - decodeStart;
-      onProgress(Math.min(64, 59 + Math.round((1 - Math.exp(-elapsed / 1200)) * 5)), 'encoding');
-    }, 220);
-    try {
-      let decoded: AudioBuffer;
-      try {
-        decoded = await ctx.decodeAudioData(rawArray.buffer.slice(0));
-      } finally {
-        clearInterval(decodeTimer);
-      }
-      onProgress(64, 'encoding');
-      const encoded = await encodeAudioBufferToMp3(
-        decoded,
-        bitrate,
-        (encPct) => onProgress(64 + Math.round(encPct * 0.34), 'encoding'),
-        signal,
-      );
-      mp3Bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer;
-    } finally {
-      clearInterval(decodeTimer);
-      try { await ctx.close(); } catch {}
-    }
+    onProgress(99, 'fetching');
+    const blob = new Blob([rawArray], { type: 'audio/mpeg' });
+    return {
+      blob,
+      filename: `${safeFileName(track)}.mp3`,
+      mode: dlMode,
+      matchedSource,
+      matchedTitle,
+    };
   }
 
-  if (mp3Bytes.byteLength < 4096) {
-    throw new Error('Encoded MP3 audio was empty. Please try another song.');
+  // Fallback path if a non-worker stream is ever encountered
+  const coverPromise = embedTags ? fetchCoverBytes(track.id, signal) : Promise.resolve(null);
+  onProgress(59, 'encoding');
+  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const ctx = new AudioCtx();
+  let mp3Bytes: ArrayBuffer;
+  try {
+    const decoded = await ctx.decodeAudioData(rawArray.buffer.slice(0));
+    onProgress(64, 'encoding');
+    const encoded = await encodeAudioBufferToMp3(
+      decoded,
+      bitrate,
+      (encPct) => onProgress(64 + Math.round(encPct * 0.34), 'encoding'),
+      signal,
+    );
+    mp3Bytes = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer;
+  } finally {
+    try { await ctx.close(); } catch {}
   }
 
   const coverBytes = await coverPromise;
-  const hasId3 =
-    mp3Bytes.byteLength >= 3 &&
-    new Uint8Array(mp3Bytes, 0, 3)[0] === 0x49 &&
-    new Uint8Array(mp3Bytes, 0, 3)[1] === 0x44 &&
-    new Uint8Array(mp3Bytes, 0, 3)[2] === 0x33;
-
-  const blob = embedTags && !hasId3 ? attachId3Tags(mp3Bytes, track, coverBytes) : new Blob([mp3Bytes], { type: 'audio/mpeg' });
-  onProgress(99, audioFormat === 'mp3' ? 'fetching' : 'encoding');
-  return { blob, filename: `${safeFileName(track)}.mp3`, mode };
+  const blob = embedTags ? attachId3Tags(mp3Bytes, track, coverBytes) : new Blob([mp3Bytes], { type: 'audio/mpeg' });
+  onProgress(99, 'encoding');
+  return { blob, filename: `${safeFileName(track)}.mp3`, mode: dlMode, matchedSource, matchedTitle };
 }
 
 export async function buildZipBlob(

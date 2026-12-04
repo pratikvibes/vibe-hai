@@ -8,6 +8,7 @@ import {
   estimateBytes,
   fetchTrackMp3Blob,
   formatBytes,
+  formatSourceName,
   safeFileName,
   triggerBrowserSave,
   type Bitrate,
@@ -24,6 +25,11 @@ export interface DlTask {
   status: DlStatus;
   progress: number;
   error?: string;
+  errorCode?: string;
+  canFallback?: boolean;
+  fallbackUsed?: boolean;
+  matchedSource?: string;
+  matchedTitle?: string;
 }
 
 export interface DlBatch {
@@ -92,7 +98,7 @@ export function useDownloadManager(say: (msg: string) => void) {
   }, []);
 
   const startSongDownload = useCallback(
-    async (track: T, kbps: Bitrate = bitrate, tags: boolean = embedTags) => {
+    async (track: T, kbps: Bitrate = bitrate, tags: boolean = embedTags, fallback = false) => {
       setSongPrompt(null);
       setBitrate(kbps);
       setEmbedTags(tags);
@@ -113,28 +119,43 @@ export function useDownloadManager(say: (msg: string) => void) {
       aborts.current.set(key, ctl);
 
       setTasks((prev) => [
-        { key, track, bitrate: kbps, embedTags: tags, status: 'resolving', progress: 4 },
+        { key, track, bitrate: kbps, embedTags: tags, fallbackUsed: fallback, status: 'resolving', progress: 4 },
         ...prev.slice(0, 29),
       ]);
 
       try {
-        const { blob, filename } = await fetchTrackMp3Blob(
+        const { blob, filename, matchedSource, matchedTitle } = await fetchTrackMp3Blob(
           track,
           kbps,
           tags,
           (pct, stage) => updateTask(key, { status: stage, progress: pct }),
           ctl.signal,
+          { fallback },
         );
         const savedPath = await triggerBrowserSave(blob, filename, (pct) =>
           updateTask(key, { status: 'saving', progress: pct }),
         );
-        updateTask(key, { status: 'done', progress: 100 });
-        say(savedPath ? `Saved ${track.title} to Downloads/Vibe Hai` : `Saved ${track.title} (${kbps}k MP3)`);
+        const isMatchedFallback = matchedSource && matchedSource !== 'youtube';
+        updateTask(key, {
+          status: 'done',
+          progress: 100,
+          ...(isMatchedFallback ? { matchedSource, matchedTitle } : {}),
+        });
+        if (isMatchedFallback) {
+          say(`Saved ${track.title} (matched from ${formatSourceName(matchedSource)})`);
+        } else {
+          say(savedPath ? `Saved ${track.title} to Downloads/Vibe Hai` : `Saved ${track.title} (${kbps}k MP3)`);
+        }
       } catch (e: any) {
         if (e?.name === 'AbortError') {
           updateTask(key, { status: 'canceled' });
         } else {
-          updateTask(key, { status: 'error', error: e?.message || 'Download failed' });
+          updateTask(key, {
+            status: 'error',
+            error: e?.message || 'Download failed',
+            errorCode: e?.code,
+            canFallback: !!e?.canFallback,
+          });
           say(e?.message || 'Could not download MP3');
         }
       } finally {
@@ -181,12 +202,13 @@ export function useDownloadManager(say: (msg: string) => void) {
         });
 
         try {
-          const { blob, filename } = await fetchTrackMp3Blob(
+          const { blob, filename, matchedSource, matchedTitle } = await fetchTrackMp3Blob(
             tr,
             kbps,
             tags,
             (pct, stage) => updateTask(key, { status: stage, progress: pct }),
             ctl.signal,
+            { fallback: false },
           );
 
           if (batchCtrl.current.canceled) {
@@ -203,14 +225,24 @@ export function useDownloadManager(say: (msg: string) => void) {
             await new Promise((r) => setTimeout(r, 200));
           }
           done++;
-          updateTask(key, { status: 'done', progress: 100 });
+          const isMatchedFallback = matchedSource && matchedSource !== 'youtube';
+          updateTask(key, {
+            status: 'done',
+            progress: 100,
+            ...(isMatchedFallback ? { matchedSource, matchedTitle } : {}),
+          });
         } catch (e: any) {
           if (e?.name === 'AbortError' || batchCtrl.current.canceled) {
             updateTask(key, { status: 'canceled' });
             break;
           }
           failed++;
-          updateTask(key, { status: 'error', error: e?.message || 'Failed' });
+          updateTask(key, {
+            status: 'error',
+            error: e?.message || 'Failed',
+            errorCode: e?.code,
+            canFallback: !!e?.canFallback,
+          });
         } finally {
           aborts.current.delete(key);
         }
@@ -258,7 +290,6 @@ export function useDownloadManager(say: (msg: string) => void) {
         return;
       }
 
-      // Cancel any previous running batch
       batchCtrl.current.canceled = true;
       for (const [k, c] of aborts.current.entries()) {
         if (k.startsWith('batch:')) {
@@ -325,7 +356,15 @@ export function useDownloadManager(say: (msg: string) => void) {
   const retryTask = useCallback(
     (task: DlTask) => {
       setTasks((prev) => prev.filter((t) => t.key !== task.key));
-      startSongDownload(task.track, task.bitrate, task.embedTags);
+      startSongDownload(task.track, task.bitrate, task.embedTags, !!task.fallbackUsed);
+    },
+    [startSongDownload],
+  );
+
+  const tryClosestMatch = useCallback(
+    (task: DlTask) => {
+      setTasks((prev) => prev.filter((t) => t.key !== task.key));
+      startSongDownload(task.track, task.bitrate, task.embedTags, true);
     },
     [startSongDownload],
   );
@@ -396,6 +435,7 @@ export function useDownloadManager(say: (msg: string) => void) {
     cancelBatch,
     cancelTask,
     retryTask,
+    tryClosestMatch,
     clearCompleted,
     dlState,
   };
@@ -488,6 +528,7 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
     cancelBatch,
     cancelTask,
     retryTask,
+    tryClosestMatch,
     clearCompleted,
   } = mgr;
 
@@ -824,7 +865,7 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
                 return (
                   <div key={t.key} className="dl-item">
                     <img src={t.track.thumb} alt="" width={40} height={40} />
-                    <div className="dl-item-info">
+                    <div className={'dl-item-info' + (t.status === 'error' ? ' err-wrap' : '')}>
                       <b>{t.track.title}</b>
                       <span>
                         {t.bitrate}k MP3 ·{' '}
@@ -837,7 +878,9 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
                           : t.status === 'saving'
                           ? `Saving to device ${t.progress}%`
                           : t.status === 'done'
-                          ? 'Saved'
+                          ? t.matchedSource
+                            ? `Matched from ${formatSourceName(t.matchedSource)}: ${t.matchedTitle || t.track.title}`
+                            : 'Saved'
                           : t.status === 'canceled'
                           ? 'Canceled'
                           : t.error || 'Failed'}
@@ -853,9 +896,16 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
                         <Icon n="x" size={16} />
                       </button>
                     ) : t.status === 'error' || t.status === 'canceled' ? (
-                      <button type="button" className="btn sm" onClick={() => retryTask(t)}>
-                        Retry
-                      </button>
+                      <div className="dl-item-act">
+                        <button type="button" className="btn sm" onClick={() => retryTask(t)}>
+                          Retry
+                        </button>
+                        {t.status === 'error' && t.canFallback && (
+                          <button type="button" className="btn sm solid" onClick={() => tryClosestMatch(t)}>
+                            Use closest match
+                          </button>
+                        )}
+                      </div>
                     ) : (
                       <span className="dl-done-ic" aria-label="Saved">
                         <Icon n="check" size={18} />

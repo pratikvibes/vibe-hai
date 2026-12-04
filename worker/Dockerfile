@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   curl \
   ca-certificates \
   && curl -sSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
-  && chmod a+rx /usr/local/bin/yt-dlp \
+  && chmod a+rwx /usr/local/bin/yt-dlp \
   && mkdir -p /root/.config/yt-dlp/plugins \
   && curl -sSL https://github.com/Brainicism/bgutil-ytdlp-pot-provider/releases/download/2.0.2/bgutil-ytdlp-pot-provider.zip \
      -o /root/.config/yt-dlp/plugins/bgutil-ytdlp-pot-provider.zip \
@@ -29,8 +29,9 @@ COPY --from=pot_builder /pot/server/package.json /opt/bgutil-pot/package.json
 WORKDIR /app
 COPY package.json ./
 RUN npm install --omit=dev --no-audit --no-fund
-COPY server.mjs ./
+COPY server.mjs start.sh ./
+RUN chmod +x /app/start.sh
 
 ENV PORT=8080
 EXPOSE 8080
-CMD ["node", "server.mjs"]
+CMD ["./start.sh"]
