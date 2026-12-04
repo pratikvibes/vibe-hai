@@ -1216,3 +1216,8 @@ body.is-sorting{-webkit-user-select:none;user-select:none}
 .elsewhere .eq i{width:3px;height:30%;border-radius:2px;background:var(--grad);animation:eqb 1s ease-in-out infinite}
 .elsewhere .eq i:nth-child(2){animation-delay:.2s}.elsewhere .eq i:nth-child(3){animation-delay:.4s}
 .elsewhere button{padding:6px 14px;border-radius:var(--r-pill);background:var(--grad);color:var(--accent-ink);font-weight:700;font-size:13px}
+
+/* playlist picture instead of a music note in the "Add to playlist" list */
+.dlg-list button .cv{width:40px;height:40px;border-radius:var(--r-xs)}
+.dlg-list button .cv .ini{font-size:17px}
+.dlg-list button:disabled{opacity:.5}

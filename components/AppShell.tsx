@@ -376,7 +376,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <Dialog onClose={() => setPick(null)} title="Add to playlist">
           <h3 className="dlg-title">Add to playlist</h3>
           <div className="dlg-list">
-            {lists.filter((p: any) => p.role !== 'saved').map((p: any) => <button key={p.id} disabled={p.count >= MAX_LIST} onClick={() => addToList(p.id)}><Icon n="note" size={18} />{p.name}<small>{p.count >= MAX_LIST ? 'Full' : `${p.count}/${MAX_LIST}`}</small></button>)}
+            {lists.filter((p: any) => p.role !== 'saved').map((p: any) => <button key={p.id} disabled={p.count >= MAX_LIST} onClick={() => addToList(p.id)}><span className={'cv' + (coverUrl(p) ? '' : ' gen')} style={coverStyle(p)}>{!coverUrl(p) && <i className="ini">{coverInitial(p)}</i>}</span>{p.name}<small>{p.count >= MAX_LIST ? 'Full' : `${p.count}/${MAX_LIST}`}</small></button>)}
           </div>
           {!lists.length && <p className="mute">You have no playlists yet.</p>}
           <div className="dlg-actions">
