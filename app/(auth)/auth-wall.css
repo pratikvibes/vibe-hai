@@ -71,7 +71,9 @@
     background:linear-gradient(180deg,rgba(7,7,10,.45),rgba(7,7,10,.25) 40%,rgba(7,7,10,.5))}
   .auth2-wrap{margin:0 auto;width:min(440px,100%);padding:0;background:none;border:0;box-shadow:none;
     -webkit-backdrop-filter:none;backdrop-filter:none}
-  .auth2-cta{background:linear-gradient(transparent,rgba(7,7,10,.7) 35%)}
+  /* no dark strip behind the button: it was the sticky-button fade from the page styles */
+  .auth2 .auth2-cta{background:none;padding-top:0}
+  .auth2 .auth2-note{text-shadow:0 1px 10px rgba(0,0,0,.85)}
   .auth2-logo{width:170px}
 }
 @media (prefers-reduced-motion:reduce){.wcd-sheen,.wcd-label{animation:none}}

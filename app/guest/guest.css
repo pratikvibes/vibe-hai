@@ -1,0 +1,22 @@
+/* guest (logged-out) pages: song rows and playlist cards are links to sign up */
+.sp-list.g li{display:block;padding:0}
+.sp-list.g li>a{display:grid;grid-template-columns:28px 44px minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px 10px;border-radius:var(--r-sm);color:inherit}
+.sp-list.g li>a:hover{background:var(--bg-2)}
+.sp-list.g li>a:hover .n{color:var(--accent)}
+.g-note{margin:0 0 14px;padding:12px 16px;border-radius:var(--r-md);background:var(--bg-2);color:var(--text-2);font-size:14px}
+.g-note a{color:var(--text);text-decoration:underline;text-underline-offset:3px}
+.g-prof{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:end;gap:clamp(16px,3vw,28px);padding:clamp(16px,4vw,32px) 0 24px;border-bottom:1px solid var(--line);margin-bottom:20px}
+.g-prof .pav{box-shadow:var(--sh-2),inset 0 0 0 1px rgba(255,255,255,.1)}
+.g-prof .sp-t .title{font-size:clamp(30px,6vw,60px)}
+.g-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px;margin:0;padding:0;list-style:none}
+.g-card{display:grid;gap:10px;padding:12px;border-radius:var(--r-md);color:inherit;transition:background var(--d-fast)}
+.g-card:hover{background:var(--bg-2)}
+.g-card .sp-cover{width:100%;box-shadow:var(--sh-2)}
+.g-card .sp-cover .ini{font-size:clamp(32px,8vw,56px)}
+.g-card b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.g-card span.m{display:block;color:var(--text-2);font-size:13.5px}
+@media (max-width:640px){
+  .sp-list.g li>a{grid-template-columns:24px 44px minmax(0,1fr) auto;gap:10px;padding:8px 4px}
+  .g-prof{grid-template-columns:1fr;justify-items:center;text-align:center}
+  .g-prof .pav{width:110px!important;height:110px!important;font-size:46px!important}
+}

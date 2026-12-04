@@ -1209,3 +1209,10 @@ body.is-sorting{-webkit-user-select:none;user-select:none}
 .collapse>div{min-height:0;overflow:hidden}
 .collapse .linkbox{margin:0 0 6px}
 @media (prefers-reduced-motion:reduce){.seg.sl .seg-ind,.collapse,.sh-swap>.sh-note{transition:none}}
+
+/* "Playing in another tab": only one tab makes sound; the others show this and can take over */
+.elsewhere{position:fixed;top:calc(var(--st,0px) + 10px);left:50%;transform:translateX(-50%);z-index:calc(var(--z-toast) + 2);display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);padding:8px 8px 8px 14px;border-radius:var(--r-pill);background:var(--bg-3);border:1px solid var(--line);box-shadow:var(--sh-3);color:var(--text);font-size:13.5px;font-weight:600;animation:ddIn .16s var(--ease) both}
+.elsewhere .eq{display:flex;align-items:flex-end;gap:2px;height:14px;width:auto;margin:0}
+.elsewhere .eq i{width:3px;height:30%;border-radius:2px;background:var(--grad);animation:eqb 1s ease-in-out infinite}
+.elsewhere .eq i:nth-child(2){animation-delay:.2s}.elsewhere .eq i:nth-child(3){animation-delay:.4s}
+.elsewhere button{padding:6px 14px;border-radius:var(--r-pill);background:var(--grad);color:var(--accent-ink);font-weight:700;font-size:13px}

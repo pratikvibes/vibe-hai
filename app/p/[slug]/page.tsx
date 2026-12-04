@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import { sql } from '@/lib/db';
 import { getUserId } from '@/lib/auth';
 import Logo from '@/components/Logo';
+import '../../guest/guest.css';
 import { coverStyle, coverUrl, coverInitial } from '@/lib/cover';
 import { fmt, totalSecs } from '@/lib/types';
 
@@ -45,13 +46,15 @@ export default async function SharedPlaylist({ params }: any) {
           </div>
         </div>
       </section>
-      <ol className="sp-list">
+      <ol className="sp-list g">
         {shown.map((t: any, i: number) => (
           <li key={i}>
-            <span className="n">{i + 1}</span>
-            {t.thumb ? <img src={t.thumb} alt="" loading="lazy" width={44} height={44} /> : <span className="ph" />}
-            <span className="info"><b>{t.title}</b><span>{t.artist}</span></span>
-            <span className="dur">{t.duration ? fmt(t.duration) : ''}</span>
+            <Link href={uid ? '/playlist/' + p.id : '/signup?next=' + next}>
+              <span className="n">{i + 1}</span>
+              {t.thumb ? <img src={t.thumb} alt="" loading="lazy" width={44} height={44} /> : <span className="ph" />}
+              <span className="info"><b>{t.title}</b><span>{t.artist}</span></span>
+              <span className="dur">{t.duration ? fmt(t.duration) : ''}</span>
+            </Link>
           </li>
         ))}
       </ol>
