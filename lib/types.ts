@@ -35,7 +35,34 @@ export async function api(url: string, method = 'GET', body?: any, retried = fal
   } catch { return { error: 'Network problem, try again' } as any; } finally { clearTimeout(to); }
 }
 
-export const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+export const fmt = (s: number) => {
+  const v = Math.max(0, Number.isFinite(s) ? s : 0);
+  return `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`;
+};
+
+export function parseTime(raw: string): number | null {
+  const s = raw.trim();
+  if (!s) return null;
+  if (/^\d+(?:\.\d+)?$/.test(s)) {
+    const n = Number(s);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  }
+  const parts = s.split(':');
+  if (parts.length === 2 || parts.length === 3) {
+    if (parts.some((p, i) => !/^\d+(?:\.\d+)?$/.test(p) || (i < parts.length - 1 && p.includes('.')))) return null;
+    const nums = parts.map(Number);
+    if (nums.some((n) => !Number.isFinite(n) || n < 0)) return null;
+    if (parts.length === 2) {
+      const [m, sec] = nums;
+      if (sec >= 60) return null;
+      return m * 60 + sec;
+    }
+    const [h, m, sec] = nums;
+    if (m >= 60 || sec >= 60) return null;
+    return h * 3600 + m * 60 + sec;
+  }
+  return null;
+}
 
 export function ago(iso?: string) {
   if (!iso) return '';

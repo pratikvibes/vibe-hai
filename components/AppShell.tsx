@@ -10,6 +10,7 @@ import { NowPanel, QueuePanel, LyricsPanel } from './Panels';
 import { Dialog, Editor } from './Views';
 import Bell from './Bell';
 import CtxMenu from './CtxMenu';
+import AbLoopDialog from './AbLoopDialog';
 import { DownloadOverlays } from './DownloadCenter';
 import { useApp } from './AppProvider';
 import { countOf } from './Rows';
@@ -66,11 +67,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const {
     user, tab, pathname, q, setQ, queue, idx, track, playing, cur, dur, shuffle, setShuffle, repeat, setRepeat, inList, cycleRepeat, openMenu, likes, lists, open, setOpen,
+    ab, setAb, clearAb, toggleAb,
     pick, setPick, edit, setEdit, del, setDel, lm, setLm, menu, setMenu, more, setMore, lyr, offset, setOffset, toast, vol, setVol, searchEl,
     panel, setPanel, ctxName, mob, autoBusy, online, sheet, stage, liked, go_tab, loadLists, playNow, go, addQ, addNext, move, removeQ, clearQ,
     next, prev, toggle, like, openList, addToList, logout, mute, seekTo, openNow, closeSheet, onPanel, full, newList, editList, say,
     dlMgr, openDownload, openPlaylistDownload, dlState,
   } = A;
+  const [abOpen, setAbOpen] = useState(false);
+  useEffect(() => { setAbOpen(false); }, [track?.id]);
 
   // search box + drop-down (state only; the results page is /search)
   const [sugg, setSugg] = useState<T[]>([]); const [sBusy, setSBusy] = useState(false); const [focus, setFocus] = useState(false); const [hi, setHi] = useState(-1);
@@ -269,9 +273,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       <Player
-        loading={!A.qLoaded} track={track} no={idx + 1} playing={playing} cur={cur} dur={dur} shuffle={shuffle} repeat={repeat} liked={track ? liked(track.id) : false} vol={vol} panel={panel}
+        loading={!A.qLoaded} track={track} no={idx + 1} playing={playing} cur={cur} dur={dur} shuffle={shuffle} repeat={repeat} ab={ab} liked={track ? liked(track.id) : false} vol={vol} panel={panel}
         open={sheet} onClose={closeSheet} onToggle={toggle} onPrev={prev} onNext={() => next()}
-        onShuffle={() => setShuffle(!shuffle)} onRepeat={cycleRepeat} onLike={() => track && like(track)}
+        onShuffle={() => setShuffle(!shuffle)} onRepeat={cycleRepeat} onAbOpen={() => track && setAbOpen(true)} onLike={() => track && like(track)}
         onSeek={(f: number) => dur && seekTo(f * dur)} onSeekBy={(s: number) => seekTo(Math.max(0, Math.min(dur, cur + s)))}
         onVol={setVol} onMute={mute} onPanel={onPanel} onOpenNow={openNow} onFull={full}
         onLyrics={() => go_tab('Lyrics')} onQueue={() => go_tab('Queue')}
@@ -301,7 +305,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       {A.big && !mob && track && (
         <div style={{ display: 'contents' }} onContextMenu={(e) => openMenu(track, idx, 'search', e)}>
-        <NowFull track={track} playing={playing} cur={cur} dur={dur} lyr={lyr} offset={offset} onClose={A.closeBig} onLyricSeek={seekTo} onSeek={seekTo} onToggle={toggle} onPrev={prev} onNext={() => next()} dlState={dlState(track.id)} onDownload={() => openDownload(track)} />
+        <NowFull track={track} playing={playing} cur={cur} dur={dur} ab={ab} lyr={lyr} offset={offset} onClose={A.closeBig} onLyricSeek={seekTo} onSeek={seekTo} onToggle={toggle} onPrev={prev} onNext={() => next()} onAbOpen={() => setAbOpen(true)} dlState={dlState(track.id)} onDownload={() => openDownload(track)} />
         </div>
       )}
 
@@ -420,6 +424,19 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <button className="danger" onClick={logout}><Icon n="logout" size={18} />Log out</button>
           </div>
         </Dialog>
+      )}
+      {abOpen && track && (
+        <AbLoopDialog
+          ab={ab}
+          cur={cur}
+          dur={dur}
+          title={track.title}
+          onSetAb={setAb}
+          onClearAb={clearAb}
+          onToggleAb={toggleAb}
+          onSeekTo={seekTo}
+          onClose={() => setAbOpen(false)}
+        />
       )}
       {edit && <Editor init={edit} close={() => setEdit(null)} saved={() => { setEdit(null); loadLists(); if (open) openList(open.id); }} />}
       {toast && <div className="toast" role="status" key={toast}>{toast}{A.toastAct && <button type="button" className="toast-act" onClick={A.toastAct.fn}>{A.toastAct.label}</button>}</div>}

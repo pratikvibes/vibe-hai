@@ -7,17 +7,27 @@ import { SkelNowPlaying } from './Skeletons';
 import { fmt } from '@/lib/types';
 
 /* ---------- Seek bar ---------- */
-export function Seek({ cur, dur, onSeek, onSeekBy, under = false }: any) {
+export function Seek({ cur, dur, onSeek, onSeekBy, ab, under = false }: any) {
+  const [hoverFrac, setHoverFrac] = useState<number | null>(null);
+  const [dragging, setDragging] = useState(false);
   const pct = dur ? Math.min(100, (cur / dur) * 100) : 0;
-  const at = (e: any) => {
+
+  const calcFrac = (e: any) => {
     const r = e.currentTarget.getBoundingClientRect();
-    onSeek(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)));
+    if (!r.width) return 0;
+    return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
   };
+
+  const hasRange = !!(dur > 0 && ab && ab.start !== null && ab.end !== null && ab.end > ab.start);
+  const sPct = hasRange ? Math.max(0, Math.min(100, (ab.start / dur) * 100)) : 0;
+  const ePct = hasRange ? Math.max(0, Math.min(100, (ab.end / dur) * 100)) : 0;
+  const hoverPct = hoverFrac !== null ? hoverFrac * 100 : 0;
+
   return (
     <div className={'seek' + (under ? ' under' : '')}>
       <span className="t">{fmt(cur)}</span>
       <div
-        className="track"
+        className={'track' + (hoverFrac !== null && dur > 0 ? ' hovering' : '')}
         role="slider"
         tabIndex={0}
         aria-label="Seek"
@@ -25,8 +35,24 @@ export function Seek({ cur, dur, onSeek, onSeekBy, under = false }: any) {
         aria-valuemax={Math.round(dur) || 0}
         aria-valuenow={Math.round(cur)}
         aria-valuetext={`${fmt(cur)} of ${fmt(dur)}`}
-        onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); at(e); }}
-        onPointerMove={(e) => { if (e.buttons === 1) at(e); }}
+        onPointerEnter={(e) => { if (e.pointerType !== 'touch' && dur > 0) setHoverFrac(calcFrac(e)); }}
+        onMouseMove={(e) => { if (dur > 0) setHoverFrac(calcFrac(e)); }}
+        onPointerDown={(e) => {
+          setDragging(true);
+          try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+          const f = calcFrac(e);
+          if (dur > 0) setHoverFrac(f);
+          onSeek(f);
+        }}
+        onPointerMove={(e) => {
+          const f = calcFrac(e);
+          if ((e.pointerType !== 'touch' || e.buttons === 1) && dur > 0) setHoverFrac(f);
+          if (e.buttons === 1) onSeek(f);
+        }}
+        onPointerUp={() => setDragging(false)}
+        onPointerCancel={() => { setDragging(false); setHoverFrac(null); }}
+        onPointerLeave={() => { if (!dragging) setHoverFrac(null); }}
+        onMouseLeave={() => { if (!dragging) setHoverFrac(null); }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowRight') onSeekBy(5);
           else if (e.key === 'ArrowLeft') onSeekBy(-5);
@@ -34,14 +60,48 @@ export function Seek({ cur, dur, onSeek, onSeekBy, under = false }: any) {
           else if (e.key === 'End') onSeek(0.999);
         }}
       >
+        {hasRange && (
+          <span
+            className={'seek-ab-range' + (ab.active ? ' on' : '')}
+            style={{ left: `${sPct}%`, width: `${Math.max(0.4, ePct - sPct)}%` }}
+            aria-hidden="true"
+          />
+        )}
         <i style={{ width: pct + '%' }} />
+        {dur > 0 && ab?.start !== null && ab?.start !== undefined && (
+          <span
+            className={'seek-ab-pin a' + (ab.active ? ' on' : '')}
+            style={{ left: `${Math.max(0, Math.min(100, (ab.start / dur) * 100))}%` }}
+            aria-hidden="true"
+          />
+        )}
+        {dur > 0 && ab?.end !== null && ab?.end !== undefined && (
+          <span
+            className={'seek-ab-pin b' + (ab.active ? ' on' : '')}
+            style={{ left: `${Math.max(0, Math.min(100, (ab.end / dur) * 100))}%` }}
+            aria-hidden="true"
+          />
+        )}
+        {hoverFrac !== null && dur > 0 && (
+          <>
+            <span className="seek-cur" style={{ left: `${hoverPct}%` }} aria-hidden="true" />
+            <span
+              className="seek-tip"
+              style={{ left: `clamp(22px, ${hoverPct}%, calc(100% - 22px))` }}
+              aria-hidden="true"
+            >
+              {fmt(hoverFrac * dur)}
+            </span>
+          </>
+        )}
       </div>
       <span className="t r">{fmt(dur)}</span>
     </div>
   );
 }
 
-export function Controls({ playing, shuffle, repeat, onToggle, onPrev, onNext, onShuffle, onRepeat }: any) {
+export function Controls({ playing, shuffle, repeat, ab, hasTrack = true, onToggle, onPrev, onNext, onShuffle, onRepeat, onAbOpen }: any) {
+  const abArmed = ab && (ab.start !== null || ab.end !== null);
   return (
     <div className="ctl">
       <button className={'cb' + (shuffle ? ' on' : '')} onClick={onShuffle} aria-label="Shuffle" aria-pressed={shuffle}><Icon n="shuffle" size={20} /></button>
@@ -49,13 +109,25 @@ export function Controls({ playing, shuffle, repeat, onToggle, onPrev, onNext, o
       <button className="cb main" onClick={onToggle} aria-label={playing ? 'Pause' : 'Play'}><Icon n={playing ? 'pause' : 'play'} solid size={22} /></button>
       <button className="cb skip" onClick={onNext} aria-label="Next"><Icon n="next" solid size={22} /></button>
       <button className={'cb' + (repeat !== 'off' ? ' on' : '')} onClick={onRepeat} aria-label={repeat === 'one' ? 'Loop this song' : repeat === 'all' ? 'Loop playlist' : 'Loop off'} aria-pressed={repeat !== 'off'}><Icon n={repeat === 'one' ? 'repeat1' : 'repeat'} size={20} /></button>
+      {onAbOpen && (
+        <button
+          className={'cb ab-btn' + (ab?.active ? ' on' : abArmed ? ' armed' : '')}
+          onClick={onAbOpen}
+          disabled={!hasTrack}
+          aria-label={ab?.active && ab.start !== null && ab.end !== null ? `Looping ${fmt(ab.start)} to ${fmt(ab.end)}` : 'Loop song section'}
+          aria-pressed={!!ab?.active}
+          title={ab?.active && ab.start !== null && ab.end !== null ? `Section loop: ${fmt(ab.start)} – ${fmt(ab.end)}` : 'Loop song section (A-B)'}
+        >
+          <Icon n="abloop" size={20} />
+        </button>
+      )}
     </div>
   );
 }
 
 /* ---------- Bottom player bar (desktop) + full screen player (phone, route /now-playing) ---------- */
 export default function Player(p: any) {
-  const { track, playing, cur, dur, liked, vol, open, panel } = p;
+  const { track, playing, cur, dur, liked, vol, open, panel, ab } = p;
   const y0 = useRef<number | null>(null);
   const [drag, setDrag] = useState(0);
   // swipe down anywhere on the top / cover area closes the sheet; pointer capture only starts once it is a real drag, so taps on buttons still work
@@ -95,8 +167,8 @@ export default function Player(p: any) {
         </div>
 
         <div className="pc">
-          <Controls {...p} />
-          <Seek cur={cur} dur={dur} onSeek={p.onSeek} onSeekBy={p.onSeekBy} />
+          <Controls {...p} hasTrack={!!track} />
+          <Seek cur={cur} dur={dur} ab={ab} onSeek={p.onSeek} onSeekBy={p.onSeekBy} />
         </div>
 
         <div className="pr">
@@ -146,10 +218,15 @@ export default function Player(p: any) {
               </button>
             )}
           </div>
-          <Seek cur={cur} dur={dur} onSeek={p.onSeek} onSeekBy={p.onSeekBy} under />
-          <Controls {...p} />
+          <Seek cur={cur} dur={dur} ab={ab} onSeek={p.onSeek} onSeekBy={p.onSeekBy} under />
+          <Controls {...p} hasTrack={!!track} />
           <div className="sheet-foot">
             <button className="sf" onClick={p.onLyrics}><Icon n="lyrics" size={22} />Lyrics</button>
+            {p.onAbOpen && (
+              <button className={'sf' + (ab?.active ? ' done' : '')} onClick={p.onAbOpen} disabled={!track} aria-pressed={!!ab?.active}>
+                <Icon n="abloop" size={22} />{ab?.active && ab.start !== null && ab.end !== null ? `${fmt(ab.start)}–${fmt(ab.end)}` : 'Loop A-B'}
+              </button>
+            )}
             <button className="sf" onClick={p.onQueue}><Icon n="queue" size={22} />Queue</button>
           </div>
         </div>

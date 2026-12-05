@@ -30,6 +30,7 @@ export function tabFromPath(p: string) {
 
 export type Ctx = 'search' | 'queue' | 'liked' | 'list';
 export type Panel = 'now' | 'lyrics' | 'queue' | null;
+export type AbLoop = { start: number | null; end: number | null; active: boolean };
 
 const AppCtx = createContext<any>(null);
 export const useApp = () => useContext(AppCtx) as any;
@@ -90,6 +91,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   const [queue, setQueue] = useState<T[]>([]); const [idx, setIdx] = useState(0);
   const [playing, setPlaying] = useState(false); const [cur, setCur] = useState(0); const [dur, setDur] = useState(0);
   const [shuffle, setShuffle] = useState(false); const [repeat, setRepeat] = useState<'off' | 'all' | 'one'>('off'); const [inList, setInList] = useState(false); // inList: playing from a playlist / Liked Songs
+  const [ab, setAbState] = useState<AbLoop>({ start: null, end: null, active: false });
   const [likes, setLikes] = useState<T[]>([]); const [rawLists, setLists] = useState<any[]>([]); const [open, setOpen] = useState<any>(null);
   // the playlist you have open is the freshest truth about its own cover, count and length, so the sidebar and the home tiles
   // borrow it: the small picture can never differ from the big one inside
@@ -109,7 +111,8 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   const [big, setBig] = useState(false); // desktop full-screen player
   const [likesReady, setLikesReady] = useState(false); const [listsReady, setListsReady] = useState(false); // false = still loading: pages show skeletons, not "empty"
 
-  const resume = useRef<{ id?: string; pos: number; play: boolean } | null>(null), curRef = useRef(0), playRef = useRef(false), idxRef = useRef(0);
+  const resume = useRef<{ id?: string; pos: number; play: boolean } | null>(null), curRef = useRef(0), durRef = useRef(0), playRef = useRef(false), idxRef = useRef(0);
+  const abRef = useRef<AbLoop & { lastJump: number }>({ start: null, end: null, active: false, lastJump: 0 });
   const yt = useRef<any>(null), started = useRef(false), loaded = useRef(false), logged = useRef(''), nextRef = useRef<any>(null);
   const toastT = useRef<any>(null), act = useRef<any>({}), stage = useRef<HTMLDivElement>(null);
   const fetching = useRef(false), tried = useRef(''), played = useRef<Set<string>>(new Set());
@@ -129,7 +132,8 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   const setEls = (v: boolean) => { elsewhereRef.current = v; setElsewhere(v); };
   const post = (m: any) => { try { bc.current?.postMessage({ ...m, from: me.current }); } catch {} };
   const stateMsg = (full: boolean, pl: boolean) => ({ type: 'state', id: qRef.current[iRef.current]?.id, idx: iRef.current, playing: pl, pos: curRef.current, q: full ? qRef.current : undefined });
-  qRef.current = queue; iRef.current = idx; curRef.current = cur; playRef.current = playing; idxRef.current = idx;
+  qRef.current = queue; iRef.current = idx; curRef.current = cur; durRef.current = dur; playRef.current = playing; idxRef.current = idx;
+  abRef.current.start = ab.start; abRef.current.end = ab.end; abRef.current.active = ab.active;
   const track = queue[idx];
   const sheet = mob && pathname === '/now-playing';
 
@@ -264,7 +268,18 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
               // the browser paused the video by itself while the tab was hidden: carry on (unless the person paused it)
               else if (document.visibilityState === 'hidden') setTimeout(() => { if (want.current && yt.current?.getPlayerState?.() === 2) yt.current.playVideo(); }, 200);
             }
-            if (e.data === 0) { want.current = false; keep.current?.stop(); nextRef.current?.(true); }
+            if (e.data === 0) {
+              const abNow = abRef.current;
+              if (abNow.active && abNow.start !== null && abNow.end !== null && abNow.end > abNow.start) {
+                abNow.lastJump = Date.now();
+                want.current = true;
+                yt.current?.seekTo?.(abNow.start, true);
+                yt.current?.playVideo?.();
+                setCur(abNow.start);
+                return;
+              }
+              want.current = false; keep.current?.stop(); nextRef.current?.(true);
+            }
           },
         },
       });
@@ -309,21 +324,37 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
     }
   }, [track?.id, ready, bump]); // eslint-disable-line
   useEffect(() => {
+    setAbState({ start: null, end: null, active: false });
+    abRef.current = { start: null, end: null, active: false, lastJump: 0 };
+  }, [track?.id]);
+  useEffect(() => {
     const tick = () => {
       if (!yt.current?.getCurrentTime || !track) return;
-      const c = yt.current.getCurrentTime() || 0; setCur(c); setDur(yt.current.getDuration() || track.duration);
+      const c = yt.current.getCurrentTime() || 0;
+      const d0 = yt.current.getDuration?.() || track.duration || 0;
+      const abNow = abRef.current;
+      if (abNow.active && abNow.start !== null && abNow.end !== null && abNow.end > abNow.start && playRef.current) {
+        const boundEnd = d0 > 0 ? Math.min(abNow.end, d0) : abNow.end;
+        if (c >= boundEnd - 0.08 && Date.now() - abNow.lastJump > 450) {
+          abNow.lastJump = Date.now();
+          yt.current.seekTo(abNow.start, true);
+          setCur(abNow.start);
+          return;
+        }
+      }
+      setCur(c); setDur(d0);
       const nw = nowRef.current;
-      if (nw && nw.t.id === track.id) { if (playRef.current) { nw.played = true; if (c > nw.max) nw.max = c; } const d0 = yt.current.getDuration?.() || 0; if (d0) nw.dur = d0; }
+      if (nw && nw.t.id === track.id) { if (playRef.current) { nw.played = true; if (c > nw.max) nw.max = c; } const dLive = yt.current.getDuration?.() || 0; if (dLive) nw.dur = dLive; }
       if (c >= 30 && logged.current !== track.id + bump) {
         logged.current = track.id + bump;
         api('/api/history', 'POST', { id: track.id, title: track.title, artist: track.artist, seconds: Math.round(yt.current.getDuration() || 180) });
       }
     };
-    const t = setInterval(tick, 250); // 4 updates a second keeps the lyrics tight (browsers slow this down in hidden tabs)
+    const t = setInterval(tick, ab.active ? 120 : 250); // tighter interval while section loop is active
     const back = () => { if (document.visibilityState === 'visible') tick(); }; // catch up the moment the tab is visible again
     document.addEventListener('visibilitychange', back); window.addEventListener('focus', back);
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back); };
-  }, [track?.id, bump]); // eslint-disable-line
+  }, [track?.id, bump, ab.active]); // eslint-disable-line
   useEffect(() => { // remember the playing position (this browser + account)
     const save = (beacon = false) => {
       const t = qRef.current[iRef.current]; if (!t || !loaded.current || resume.current || elsewhereRef.current) return; // wait until the saved spot has been restored; a mirror tab never overwrites the real position
@@ -479,7 +510,49 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
   const mute = () => { if (vol > 0) { lastVol.current = vol; setVol(0); } else setVol(lastVol.current || 80); };
   const focusSearch = () => searchEl.current?.focus();
   const openFromLib = (id: number) => router.push('/playlist/' + id);
-  const seekTo = (s: number) => { if (elsewhereRef.current && !want.current && !playRef.current) { post({ type: 'cmd', action: 'seek', pos: s }); setRcur(s); if (remote.current) remote.current = { ...remote.current, pos: s, at: Date.now() }; return; } if (track) { yt.current?.seekTo(s, true); setCur(s); } };
+  const seekTo = (s: number) => {
+    if (abRef.current.active && abRef.current.end !== null && s > abRef.current.end + 0.5) {
+      abRef.current.active = false;
+      setAbState((p) => ({ ...p, active: false }));
+      say('Section loop paused');
+    }
+    if (elsewhereRef.current && !want.current && !playRef.current) { post({ type: 'cmd', action: 'seek', pos: s }); setRcur(s); if (remote.current) remote.current = { ...remote.current, pos: s, at: Date.now() }; return; }
+    if (track) { yt.current?.seekTo(s, true); setCur(s); }
+  };
+  const setAb = useCallback((next: Partial<AbLoop>, jumpIfOutside = true) => {
+    setAbState((prev) => {
+      const maxD = durRef.current || Infinity;
+      const start = next.start === undefined ? prev.start : next.start === null ? null : Math.max(0, Math.min(next.start, maxD));
+      const end = next.end === undefined ? prev.end : next.end === null ? null : Math.max(0, Math.min(next.end, maxD));
+      const valid = start !== null && end !== null && end > start;
+      const active = valid ? (next.active ?? true) : false;
+      const out = { start, end, active };
+      abRef.current.start = out.start; abRef.current.end = out.end; abRef.current.active = out.active;
+      if (active && jumpIfOutside && start !== null && end !== null && (curRef.current < start || curRef.current >= end)) {
+        abRef.current.lastJump = Date.now();
+        if (elsewhereRef.current && !want.current && !playRef.current) post({ type: 'cmd', action: 'seek', pos: start });
+        else { yt.current?.seekTo?.(start, true); setCur(start); }
+      }
+      return out;
+    });
+  }, []);
+  const clearAb = useCallback(() => {
+    abRef.current = { start: null, end: null, active: false, lastJump: 0 };
+    setAbState({ start: null, end: null, active: false });
+  }, []);
+  const toggleAb = useCallback(() => {
+    setAbState((prev) => {
+      if (prev.start === null || prev.end === null || prev.end <= prev.start) return prev;
+      const active = !prev.active;
+      abRef.current.active = active;
+      if (active && (curRef.current < prev.start || curRef.current >= prev.end)) {
+        abRef.current.lastJump = Date.now();
+        if (elsewhereRef.current && !want.current && !playRef.current) post({ type: 'cmd', action: 'seek', pos: prev.start });
+        else { yt.current?.seekTo?.(prev.start, true); setCur(prev.start); }
+      }
+      return { ...prev, active };
+    });
+  }, []);
   const fsEl = () => { const d: any = document; return d.fullscreenElement || d.webkitFullscreenElement || null; };
   const closeBig = () => {
     setBig(false);
@@ -524,6 +597,7 @@ function Engine({ user, setUser, children }: { user: any; setUser: (u: any) => v
 
   const value = {
     user, setUser, tab, pathname, q, setQ, queue, idx, track, playing: elsewhere ? rst.playing : playing, cur: elsewhere ? rcur : cur, dur, shuffle, setShuffle, repeat, setRepeat, inList, cycleRepeat, openMenu,
+    ab, setAb, clearAb, toggleAb,
     likes, lists, open, setOpen, pick, setPick, edit, setEdit, del, setDel, lm, setLm, menu, setMenu, more, setMore,
     lyr, offset, setOffset, toast, toastAct, reduceMotion, setReduceMotion, vol, setVol, searchEl, panel, setPanel, ctxName, mob, autoplay, setAutoplay, autoBusy,
     big, closeBig, qLoaded, likesReady, listsReady, online, sheet, stage, say, liked, go_tab, loadLists, playNow, go, addQ, addNext, move, removeQ, clearQ, next, prev,
