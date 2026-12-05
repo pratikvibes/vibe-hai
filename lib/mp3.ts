@@ -32,22 +32,14 @@ export class DownloadError extends Error {
 
 export function mapDownloadError(code?: string, serverMessage?: string): string {
   switch (code) {
-    case 'bot_check':
-      return 'YouTube asked for a bot check on the server.';
-    case 'age_restricted':
-      return 'This song is age-restricted on YouTube.';
-    case 'unavailable':
-      return 'This video is unavailable or private.';
     case 'rate_limited':
-      return 'YouTube slowed down our server temporarily. Retrying shortly...';
+      return 'Converter sites slowed down our server temporarily. Retrying shortly...';
     case 'busy':
       return 'Server is busy converting other songs. Please wait a moment.';
     case 'timeout':
       return 'Conversion took too long. Try again.';
-    case 'no_exact_match':
-      return 'No exact match was found on JioSaavn.';
-    case 'youtube_failed':
-      return 'Could not download MP3 for this track.';
+    case 'converter_failed':
+      return 'Could not extract MP3 from y2mate.gs, mp3convert.org, or youtubemp3free.com.';
     case 'worker_unconfigured':
       return 'MP3 download server is not configured.';
     default:
@@ -58,14 +50,12 @@ export function mapDownloadError(code?: string, serverMessage?: string): string 
 export function formatSourceName(source?: string | null): string {
   if (!source) return '';
   const low = source.toLowerCase();
-  if (low === 'jiosaavn') return 'JioSaavn';
-  if (low === 'youtube') return 'YouTube';
   if (low.startsWith('converter:')) {
     const [, site, mode] = low.split(':');
-    return mode === 'playwright' ? `${site || 'Converter'} (Render)` : site || 'Converter';
-  }
-  if (low.startsWith('rapidapi:')) {
-    return source.slice('rapidapi:'.length) || 'RapidAPI';
+    if (mode === 'playwright' || mode === 'remote-cdp' || mode === 'remote-api') {
+      return `${site || 'Converter'} (Render)`;
+    }
+    return site || 'Converter';
   }
   return source;
 }
@@ -292,7 +282,7 @@ export async function fetchTrackMp3Blob(
     if (res.ok) break;
 
     const errBody = await res.json().catch(() => null);
-    const code = errBody?.code || (res.status === 429 ? 'rate_limited' : res.status === 503 ? 'busy' : 'youtube_failed');
+    const code = errBody?.code || (res.status === 429 ? 'rate_limited' : res.status === 503 ? 'busy' : 'converter_failed');
     const errObj = new DownloadError(mapDownloadError(code, errBody?.message || errBody?.error), {
       code,
       canFallback: !!errBody?.canFallback,
@@ -311,7 +301,7 @@ export async function fetchTrackMp3Blob(
   }
 
   if (!res || !res.ok) {
-    throw lastErr || new DownloadError('YouTube blocked this download.', { code: 'youtube_failed' });
+    throw lastErr || new DownloadError('Could not extract MP3 from converter sites.', { code: 'converter_failed' });
   }
 
   const dlMode = (res.headers.get('X-Download-Mode') === 'worker' ? 'worker' : 'fallback') as 'worker' | 'fallback';
@@ -358,7 +348,7 @@ export async function fetchTrackMp3Blob(
   }
 
   // Worker already delivers single-pass MP3 with ID3v2.3 + square cover when tags=1;
-  // Vercel RapidAPI MP3 proxy sets X-Needs-Tags: 1 so tags + cover are attached locally without re-encoding.
+  // Server converter MP3 proxy sets X-Needs-Tags: 1 so tags + cover are attached locally without re-encoding.
   if (dlMode === 'worker' || audioFormat === 'mp3') {
     const isId3 = rawArray[0] === 0x49 && rawArray[1] === 0x44 && rawArray[2] === 0x33;
     const isSync = rawArray[0] === 0xff && (rawArray[1] & 0xe0) === 0xe0;

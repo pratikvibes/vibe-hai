@@ -135,21 +135,12 @@ export function useDownloadManager(say: (msg: string) => void) {
         const savedPath = await triggerBrowserSave(blob, filename, (pct) =>
           updateTask(key, { status: 'saving', progress: pct }),
         );
-        const isMatchedFallback =
-          matchedSource &&
-          matchedSource !== 'youtube' &&
-          !matchedSource.startsWith('rapidapi:') &&
-          !matchedSource.startsWith('converter:');
         updateTask(key, {
           status: 'done',
           progress: 100,
           ...(matchedSource ? { matchedSource, matchedTitle } : {}),
         });
-        if (isMatchedFallback) {
-          say(`Saved ${track.title} (matched from ${formatSourceName(matchedSource)})`);
-        } else {
-          say(savedPath ? `Saved ${track.title} to Downloads/Vibe Hai` : `Saved ${track.title} (${kbps}k MP3)`);
-        }
+        say(savedPath ? `Saved ${track.title} to Downloads/Vibe Hai` : `Saved ${track.title} (${kbps}k MP3)`);
       } catch (e: any) {
         if (e?.name === 'AbortError') {
           updateTask(key, { status: 'canceled' });
@@ -228,11 +219,10 @@ export function useDownloadManager(say: (msg: string) => void) {
             await new Promise((r) => setTimeout(r, 200));
           }
           done++;
-          const isMatchedFallback = matchedSource && matchedSource !== 'youtube' && !matchedSource.startsWith('rapidapi:');
           updateTask(key, {
             status: 'done',
             progress: 100,
-            ...(isMatchedFallback ? { matchedSource, matchedTitle } : {}),
+            ...(matchedSource ? { matchedSource, matchedTitle } : {}),
           });
         } catch (e: any) {
           if (e?.name === 'AbortError' || batchCtrl.current.canceled) {
@@ -877,9 +867,7 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
                           ? `Saving to device ${t.progress}%`
                           : t.status === 'done'
                           ? t.matchedSource
-                            ? t.matchedSource.startsWith('converter:') || t.matchedSource.startsWith('rapidapi:')
-                              ? `Saved via ${formatSourceName(t.matchedSource)}`
-                              : `Matched from ${formatSourceName(t.matchedSource)}: ${t.matchedTitle || t.track.title}`
+                            ? `Saved via ${formatSourceName(t.matchedSource)}`
                             : 'Saved'
                           : t.status === 'canceled'
                           ? 'Canceled'

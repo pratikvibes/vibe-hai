@@ -44,20 +44,13 @@ const activeDownloads = new Set<string>();
 
 function mapDownloadError(code?: string, fallbackMsg?: string): string {
   switch (code) {
-    case 'bot_check':
-    case 'age_restricted':
-      return 'YouTube blocked this download on the server.';
-    case 'unavailable':
-      return 'This video is unavailable or private.';
     case 'busy':
     case 'rate_limited':
       return 'Server is busy right now. Try again shortly.';
     case 'timeout':
       return 'Timed out while preparing the MP3.';
-    case 'youtube_failed':
-      return 'Could not get the exact YouTube audio.';
-    case 'no_match':
-      return 'No reliable match found for this song.';
+    case 'converter_failed':
+      return 'Could not extract MP3 from converter sites.';
     case 'worker_unconfigured':
       return 'Download server is not configured.';
     default:
@@ -66,8 +59,12 @@ function mapDownloadError(code?: string, fallbackMsg?: string): string {
 }
 
 export function formatSourceName(src?: string): string {
-  if (src === 'jiosaavn') return 'JioSaavn';
-  return src || 'alternative source';
+  if (!src) return 'converter';
+  if (src.startsWith('converter:')) {
+    const [, site, mode] = src.split(':');
+    return mode && mode !== 'http' ? `${site || 'Converter'} (Render)` : site || 'Converter';
+  }
+  return src;
 }
 
 export const useDownloadsStore = create<DownloadsState>((set, get) => {
@@ -184,7 +181,7 @@ export const useDownloadsStore = create<DownloadsState>((set, get) => {
 
       const hdrs = res.headers || {};
       const rawSource = hdrs['x-source'] || hdrs['X-Source'];
-      const matchedSource = rawSource && !rawSource.startsWith('rapidapi:') && rawSource !== 'youtube' ? rawSource : undefined;
+      const matchedSource = rawSource || undefined;
       const rawMatchedTitle = hdrs['x-matched-title'] || hdrs['X-Matched-Title'];
       const matchedTitle = matchedSource && rawMatchedTitle ? decodeURIComponent(rawMatchedTitle) : undefined;
 

@@ -1,12 +1,12 @@
 import { createHmac } from 'node:crypto';
 import { getUserId, json, unauth } from '@/lib/auth';
-import { isRapidApiConfigured } from '@/lib/rapidapi';
-import { signStreamUrl } from '@/lib/rapidstream';
+import { isRemoteBrowserConfigured } from '@/lib/converters';
+import { signStreamUrl } from '@/lib/stream';
 
 export const dynamic = 'force-dynamic';
 
 const VALID_ID = /^[\w-]{11}$/;
-const EXPIRES_IN = 600; // worker ticket: 10 minutes (worker rejects anything longer)
+const EXPIRES_IN = 600;
 
 function normalizeWorkerUrl(raw?: string): string | null {
   const trimmed = raw?.trim();
@@ -24,20 +24,13 @@ export async function POST(req: Request) {
   if (!VALID_ID.test(id)) {
     return json({ ok: false, code: 'invalid_id', error: 'Invalid song ID' }, 400);
   }
-  const title = String(body?.title || '').trim().slice(0, 140);
-  const artist = String(body?.artist || '').trim().slice(0, 100);
-  const dur = Math.max(0, Math.round(Number(body?.duration) || 0));
 
   const origin = new URL(req.url).origin;
 
-  // 1) our own range proxy (RapidAPI -> JioSaavn). Always available, needs no worker.
-  const proxy = signStreamUrl(origin, id, uid);
-  if (title) proxy.searchParams.set('title', title);
-  if (artist) proxy.searchParams.set('artist', artist);
-  if (dur > 0) proxy.searchParams.set('dur', String(dur));
-  const proxyUrl = proxy.toString();
+  // 1) Next.js converter-backed range proxy
+  const proxyUrl = signStreamUrl(origin, id, uid).toString();
 
-  // 2) optional yt-dlp worker (Render)
+  // 2) Optional Docker worker /stream endpoint (converter-only with Playwright fallback)
   const base = normalizeWorkerUrl(process.env.MP3_WORKER_URL);
   const secret = process.env.MP3_WORKER_SECRET?.trim() || '';
   let workerUrl: string | null = null;
@@ -54,11 +47,8 @@ export async function POST(req: Request) {
     workerUrl = u.toString();
   }
 
-  // Which one goes first? The worker has to download the whole file with yt-dlp before it
-  // answers (slow + often blocked by YouTube + sleeps on free hosting), so the proxy leads
-  // unless you explicitly set STREAM_PRIMARY=worker.
-  const proxyFirst = !workerUrl || process.env.STREAM_PRIMARY !== 'worker';
-  const primary = proxyFirst || !workerUrl ? proxyUrl : workerUrl;
+  const workerFirst = !!workerUrl && (process.env.STREAM_PRIMARY === 'worker' || !isRemoteBrowserConfigured());
+  const primary = workerFirst ? workerUrl! : proxyUrl;
   const fallback = primary === proxyUrl ? workerUrl : proxyUrl;
 
   return json({
@@ -66,6 +56,7 @@ export async function POST(req: Request) {
     url: primary,
     fallbackUrl: fallback,
     expiresIn: EXPIRES_IN,
-    rapidApi: isRapidApiConfigured(),
+    converterScrapers: true,
+    remoteBrowserConfigured: isRemoteBrowserConfigured(),
   });
 }

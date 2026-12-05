@@ -1,28 +1,19 @@
-# Vibe Hai MP3 Worker (Render / Docker)
+# Vibe Hai Converter Render Worker (Docker)
 
-Vercel serverless functions cannot bundle `ffmpeg`, `yt-dlp`, or the PO Token generator. Deploy the `worker/` directory to **Render** as a **Docker** Web Service:
+Dedicated render & transcode worker for Vibe Hai using only the 3-site converter pipeline (`y2mate.gs`, `mp3convert.org`, `youtubemp3free.com`) with stealth Playwright Chromium fallback and `ffmpeg` MP3/ID3v2.3 packaging.
 
-1. **Render Settings:**
+1. **Docker Settings:**
    - **Root Directory:** `worker`
    - **Runtime:** `Docker`
-   - **Plan:** **Starter** ($7/mo, always-on) strongly recommended when serving mobile `/stream` playback alongside MP3 downloads. Free instances sleep after idle and take ~30–60s to wake.
    - **Health Check Path:** `/health`
    - **Environment Variables:**
-     - `MP3_WORKER_SECRET` = secret generated via `openssl rand -hex 32` (must match Vercel)
-     - `MAIN_APP_URL` = your live Vibe Hai URL (e.g. `https://vibe-hai.vercel.app`, used for CORS and the `/` button link)
-     - `RAPIDAPI_KEY_1` = key for `youtube-mp36` (`niketagup` — 1st priority)
-     - `RAPIDAPI_KEY_3` = key for `youtube-mp3-audio-video-downloader` (`nikzeferis` — 2nd priority)
-     - `RAPIDAPI_KEY` = *(optional shortcut)* if both APIs are under the same RapidAPI account, setting just `RAPIDAPI_KEY` covers both automatically
-     - `MAX_JOBS` = *(optional, default `2`)* max concurrent MP3 transcodes before queuing/returning `503 busy`
-     - `FALLBACK_ALLOWED` = *(optional, default `1`)* set to `0` to disable automatic strict JioSaavn matching after RapidAPI
+     - `MP3_WORKER_SECRET` = secret generated via `openssl rand -hex 32` (must match main app)
+     - `MAIN_APP_URL` = your live Vibe Hai URL (used for CORS)
+     - `MAX_JOBS` = *(optional, default `2`)* max concurrent MP3 transcodes
+     - `MAX_RENDER_JOBS` = *(optional, default `2`)* max concurrent Playwright browser jobs
+     - `BROWSER_WS_ENDPOINT` = *(optional)* external Chromium CDP WebSocket URL instead of local Chromium
 
-2. **Built-in MP3 Pipeline:**
-   - **Priority 1 (RapidAPI):** Tries `youtube-mp36` -> `youtube-mp3-audio-video-downloader` (`/get_mp3_download_link`), then normalizes bitrate and embeds ID3v2.3 tags + album art with `ffmpeg`.
-   - **Priority 2 (Automatic JioSaavn Fallback):** If RapidAPI fails, automatically searches JioSaavn with strict title, artist, and `±6s` duration verification, decrypts the stream, and converts to MP3 with tags + cover art.
-   - Verifies signed HMAC tickets from `/api/download/ticket` and `/api/stream/ticket`, and supports `Range` streaming on `/stream`.
-
-3. **Vercel Environment Variables (then Redeploy Vercel):**
-   - `MP3_WORKER_URL=https://your-worker.onrender.com`
-   - `MP3_WORKER_SECRET=your-same-secret`
-   - `MAIN_APP_URL=https://your-web-app.vercel.app`
-   - `RAPIDAPI_KEY` (or `RAPIDAPI_KEY_1` / `RAPIDAPI_KEY_3`) *(optional on Vercel; enables RapidAPI + JioSaavn fallback even if worker is unreachable)*
+2. **Built-in 45s Converter Pipeline:**
+   - **Wave 1 (HTTP):** Races `y2mate.gs`, `mp3convert.org`, and `youtubemp3free.com` in parallel with dynamic script parsing and cookie persistence.
+   - **Wave 2 & 3 (Stealth Playwright + Retry):** Solves bot/Turnstile gates in isolated Chromium contexts with Turnstile-safe ad blocking and in-page audio transfer within a 45-second budget, then transcodes with `ffmpeg` and embeds ID3v2.3 tags + cover art.
+   - Verifies signed HMAC tickets from `/api/download/ticket` and `/api/stream/ticket`, and serves `Range` streaming on `/stream`.

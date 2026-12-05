@@ -1,6 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { findJioSaavnStrictAudio } from './jiosaavn';
-import { invalidateRapidCache, isRapidApiConfigured, iterRapidApiCandidates } from './rapidapi';
+import { normalizeAudioMime, resolveConverterAudioBuffer } from './converters';
 
 /* ------------------------------------------------------------------ *
  * Signed stream tickets for the Android app (ExoPlayer cannot send a
@@ -41,115 +40,38 @@ export function verifyStreamParams(p: URLSearchParams): { ok: boolean; reason?: 
 }
 
 /* ------------------------------------------------------------------ *
- * Audio loader: RapidAPI first, JioSaavn (strict match) second.
- * The whole file is held in a small in-memory LRU so that every Range
- * request from the player (seek, buffering, resume after lock-screen)
- * is answered instantly and never depends on a flaky CDN token again.
+ * Converter-only audio loader + in-memory LRU byte-range cache.
+ * Source: exclusive 3-site converter race (y2mate.gs, mp3convert.org,
+ * youtubemp3free.com) with 45s multi-retry budget.
  * ------------------------------------------------------------------ */
 type Audio = { buf: Buffer; mime: string; source: string };
 
 const TTL_MS = 20 * 60_000;
 const MAX_ITEMS = 8;
-const MAX_BYTES = 40 * 1024 * 1024;
 const cache = new Map<string, { at: number; audio: Audio }>();
 const loading = new Map<string, Promise<Audio | null>>();
 
-const UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
-
-async function readCdn(url: string, signal: AbortSignal, timeoutMs: number): Promise<{ buf: Buffer; mime: string } | null> {
-  let host = 'cdn';
-  try {
-    host = new URL(url).host;
-  } catch {}
-  const profiles: Record<string, string>[] = [
-    { 'User-Agent': UA, Accept: '*/*' },
-    { 'User-Agent': UA, Accept: '*/*', Referer: `https://${host}/`, Origin: `https://${host}` },
-    { 'User-Agent': UA, Accept: '*/*', Referer: 'https://ytmp3.cc/', Origin: 'https://ytmp3.cc' },
-  ];
-  for (let i = 0; i < profiles.length; i++) {
-    try {
-      const r = await fetch(url, {
-        redirect: 'follow',
-        headers: profiles[i],
-        signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
-      });
-      const ct = (r.headers.get('content-type') || '').toLowerCase();
-      if (r.ok && !ct.includes('text/html')) {
-        const buf = Buffer.from(await r.arrayBuffer());
-        if (buf.length > 20_000 && buf.length <= MAX_BYTES) return { buf, mime: ct || 'audio/mpeg' };
-        return null;
-      }
-      const retryable = r.status === 403 || r.status === 404 || r.status === 429 || r.status >= 500;
-      if (!retryable) return null;
-    } catch (err: any) {
-      if (err?.name === 'AbortError' && signal.aborted) throw err;
-    }
-    if (i < profiles.length - 1) await new Promise((res) => setTimeout(res, 500 + i * 600));
-  }
-  return null;
+async function resolveFresh(id: string, signal: AbortSignal): Promise<Audio | null> {
+  const resolved = await resolveConverterAudioBuffer(id, '192', signal, 45_000);
+  if (!resolved) return null;
+  return {
+    buf: resolved.buf,
+    mime: normalizeAudioMime(resolved.mime, resolved.result.ext),
+    source: `converter:${resolved.result.provider}:${resolved.result.mode}`,
+  };
 }
 
-function normMime(raw: string, ext?: string): string {
-  const m = raw.toLowerCase();
-  if (m.includes('mpeg') || m.includes('mp3')) return 'audio/mpeg';
-  if (m.includes('mp4') || m.includes('m4a') || m.includes('aac')) return 'audio/mp4';
-  if (m.includes('webm')) return 'audio/webm';
-  if (m.includes('ogg') || m.includes('opus')) return 'audio/ogg';
-  if (ext === 'm4a') return 'audio/mp4';
-  if (ext === 'webm') return 'audio/webm';
-  return 'audio/mpeg';
-}
-
-async function resolveFresh(
-  id: string,
-  meta: { title?: string; artist?: string; dur?: number },
-  signal: AbortSignal,
-): Promise<Audio | null> {
-  if (isRapidApiConfigured()) {
-    for await (const step of iterRapidApiCandidates(id, '192', meta.dur || 0, signal, 30_000)) {
-      if (!step.result?.url) continue;
-      const got = await readCdn(step.result.url, signal, 20_000);
-      if (got) {
-        return {
-          buf: got.buf,
-          mime: normMime(got.mime, step.result.ext),
-          source: `rapidapi:${step.result.provider}`,
-        };
-      }
-      invalidateRapidCache(id); // dead link: make sure it is never served again
-    }
-  }
-
-  if (process.env.FALLBACK_ALLOWED !== '0' && meta.title && (meta.dur || 0) > 0) {
-    try {
-      const hit = await findJioSaavnStrictAudio(meta.title, meta.artist || '', meta.dur!, 192);
-      if (hit?.url) {
-        const got = await readCdn(hit.url, signal, 20_000);
-        if (got) return { buf: got.buf, mime: normMime(got.mime), source: 'jiosaavn' };
-      }
-    } catch (err: any) {
-      if (err?.name === 'AbortError' && signal.aborted) throw err;
-    }
-  }
-  return null;
-}
-
-export async function loadStreamAudio(
-  id: string,
-  meta: { title?: string; artist?: string; dur?: number },
-  signal: AbortSignal,
-): Promise<Audio | null> {
+export async function loadStreamAudio(id: string, signal: AbortSignal): Promise<Audio | null> {
   const hit = cache.get(id);
   if (hit && Date.now() - hit.at < TTL_MS) {
     cache.delete(id);
-    cache.set(id, hit); // refresh LRU position
+    cache.set(id, hit);
     return hit.audio;
   }
 
   let pending = loading.get(id);
   if (!pending) {
-    pending = resolveFresh(id, meta, signal)
+    pending = resolveFresh(id, signal)
       .then((audio) => {
         if (audio) {
           cache.set(id, { at: Date.now(), audio });
