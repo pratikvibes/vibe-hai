@@ -21,13 +21,16 @@ export default function PlayerHost() {
   const engineARef = useRef<PlayerBridge>(null);
   const promptedBg = useRef(false);
 
-  // Prompt Android notification + battery optimization once user starts playing
+  // Ask for the notification permission as soon as the player mounts (Android 13+): without it the
+  // media notification / lock-screen controls never appear. Battery prompt follows on first play.
+  useEffect(() => {
+    ensureNotificationPermission().catch(() => {});
+  }, []);
+
   useEffect(() => {
     if (playing && !promptedBg.current) {
       promptedBg.current = true;
-      ensureNotificationPermission().then(() => {
-        promptKeepMusicPlayingOnce();
-      });
+      promptKeepMusicPlayingOnce().catch(() => {});
     }
   }, [playing]);
 
@@ -71,8 +74,11 @@ export default function PlayerHost() {
         next(true).catch(() => {});
       },
       onError: (msg) => setStreamError(msg),
+      getNextForPreload: () => usePlayerStore.getState().peekNext(),
+      onAdvance: (id) => usePlayerStore.getState().advanceNative(id),
     });
 
+    bridge.setRepeatOne?.(usePlayerStore.getState().repeat === 'one');
     registerPlayerBridge(bridge);
     return () => {
       dispose();

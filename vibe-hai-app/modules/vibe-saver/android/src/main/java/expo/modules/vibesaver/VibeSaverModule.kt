@@ -21,6 +21,14 @@ class VibeSaverModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("VibeSaver")
 
+    // true when Android battery optimisation is OFF for this app (background audio is not throttled)
+    Function("isIgnoringBatteryOptimizations") {
+      val context = appContext.reactContext ?: return@Function false
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return@Function true
+      val pm = context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
+      pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+    }
+
     AsyncFunction("saveFile") { cachePath: String, filename: String, mimeType: String ->
       val context = appContext.reactContext
         ?: throw CodedException("ERR_NO_CONTEXT", "Android context unavailable", null)

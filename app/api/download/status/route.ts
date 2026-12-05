@@ -1,5 +1,5 @@
 import { getUserId, json, unauth } from '@/lib/auth';
-import { getActiveRapidProviders, isRapidApiConfigured } from '@/lib/rapidapi';
+import { getActiveRapidProviders, getRapidHealth, isRapidApiConfigured } from '@/lib/rapidapi';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,6 +36,7 @@ export async function GET() {
     workerConfigured,
     rapidApiConfigured: isRapidApiConfigured(),
     rapidApiProviders: getActiveRapidProviders(),
+    rapidApiHealth: getRapidHealth(),
     worker,
   });
 }

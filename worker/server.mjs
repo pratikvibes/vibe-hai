@@ -30,11 +30,23 @@ const RAPID_HOST = {
   'youtube-mp36': 'youtube-mp36.p.rapidapi.com',
   'youtube-mp3-audio-video-downloader': 'youtube-mp3-audio-video-downloader.p.rapidapi.com',
 };
-function getRapidKey(id) {
-  if (id === 'youtube-mp36') {
-    return (process.env.RAPIDAPI_KEY_1 || process.env.RAPIDAPI_KEY || '').trim();
+function splitRapidKeys(...vals) {
+  const seen = new Set();
+  const out = [];
+  for (const v of vals) {
+    for (const k of String(v || '').split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean)) {
+      if (!seen.has(k)) { seen.add(k); out.push(k); }
+    }
   }
-  return (process.env.RAPIDAPI_KEY_3 || process.env.RAPIDAPI_KEY_2 || process.env.RAPIDAPI_KEY || '').trim();
+  return out;
+}
+// Each env var may hold one key or several (comma separated): RAPIDAPI_KEY_1=keyA,keyB
+function getRapidKeys(id) {
+  if (id === 'youtube-mp36') return splitRapidKeys(process.env.RAPIDAPI_KEY_1, process.env.RAPIDAPI_KEY);
+  return splitRapidKeys(process.env.RAPIDAPI_KEY_3, process.env.RAPIDAPI_KEY_2, process.env.RAPIDAPI_KEY);
+}
+function getRapidKey(id) {
+  return getRapidKeys(id)[0] || '';
 }
 function getActiveRapidProviders() {
   const raw = (process.env.RAPIDAPI_PROVIDERS || '').trim();
@@ -886,6 +898,49 @@ async function queryRapidProvider(provider, id, q, key, signal) {
   return { reason: 'unknown_provider' };
 }
 
+// ---- RapidAPI resilience: key rotation + cooldown + short result cache (saves free-tier quota) ----
+const rapidKeyCool = new Map(); // `${provider}|${keyTail}` -> { until, strikes }
+const rapidResultCache = new Map(); // `${id}|${provider}` -> { at, result }
+const RAPID_CACHE_MS = 12 * 60 * 1000;
+let rapidRR = 0;
+
+function invalidateRapidResult(id) {
+  for (const k of [...rapidResultCache.keys()]) if (k.startsWith(`${id}|`)) rapidResultCache.delete(k);
+}
+
+async function queryRapidSmart(provider, id, q, signal) {
+  const ck = `${id}|${provider}`;
+  const hit = rapidResultCache.get(ck);
+  if (hit && Date.now() - hit.at < RAPID_CACHE_MS) return { result: hit.result };
+
+  const all = getRapidKeys(provider);
+  if (!all.length) return { reason: 'no_key' };
+  const start = rapidRR++ % all.length;
+  const rotated = [...all.slice(start), ...all.slice(0, start)];
+  const live = rotated.filter((k) => (rapidKeyCool.get(`${provider}|${k.slice(-6)}`)?.until || 0) <= Date.now());
+  const keys = live.length ? live : rotated.slice(0, 1); // everything cooling -> still try one key
+
+  let last = { reason: 'failed' };
+  for (const key of keys) {
+    const out = await queryRapidProvider(provider, id, q, key, signal);
+    if (out.result) {
+      rapidKeyCool.delete(`${provider}|${key.slice(-6)}`);
+      rapidResultCache.set(ck, { at: Date.now(), result: out.result });
+      return out;
+    }
+    last = out;
+    if (out.reason === 'not_subscribed_or_auth' || out.reason === 'rate_limited') {
+      const id2 = `${provider}|${key.slice(-6)}`;
+      const strikes = Math.min(8, (rapidKeyCool.get(id2)?.strikes || 0) + 1);
+      const ms = out.reason === 'rate_limited' ? Math.min(600000, 45000 * strikes) : Math.min(1800000, 300000 * strikes);
+      rapidKeyCool.set(id2, { until: Date.now() + ms, strikes });
+      continue; // next key
+    }
+    break;
+  }
+  return last;
+}
+
 async function downloadUrlToTempFile(url, destPath, timeoutMs, signal) {
   let host = 'cdn';
   try { host = new URL(url).host; } catch {}
@@ -1209,7 +1264,7 @@ app.get('/mp3', async (req, res) => {
             return;
           }
         }
-        const qr = await queryRapidProvider(rp, id, q, getRapidKey(rp), clientCtl.signal).catch((e) => {
+        const qr = await queryRapidSmart(rp, id, q, clientCtl.signal).catch((e) => {
           if (e?.name === 'AbortError') return { aborted: true };
           return { reason: e?.message || 'rapidapi_error' };
         });
@@ -1222,7 +1277,7 @@ app.get('/mp3', async (req, res) => {
           console.warn(`[worker] RapidAPI ${rp} failed id=${id}: ${lastDetail}`);
           break;
         }
-        if (dur > 0 && qr.result.durationSec && Math.abs(qr.result.durationSec - dur) > 15) {
+        if (dur > 0 && qr.result.durationSec && Math.abs(qr.result.durationSec - dur) > Math.max(20, Math.round(dur * 0.12))) {
           lastDetail = `${rp}: duration_mismatch(${qr.result.durationSec}s vs ${dur}s)`;
           console.warn(`[worker] RapidAPI ${rp} rejected id=${id}: ${lastDetail}`);
           break;
@@ -1238,6 +1293,7 @@ app.get('/mp3', async (req, res) => {
         if (!dl.ok) {
           try { if (existsSync(rapidRawPath)) unlinkSync(rapidRawPath); } catch {}
           lastDetail = `${rp}: ${dl.error}`;
+          invalidateRapidResult(id);
           console.warn(`[worker] RapidAPI ${rp} CDN fetch failed id=${id} (pass ${pass + 1}/${maxProviderPass}): ${dl.error}`);
           if (dl.status === 404 && pass + 1 < maxProviderPass) continue;
           break;
@@ -1452,7 +1508,7 @@ async function ensureStreamFile(id) {
 
     // Fallback for /stream: try RapidAPI providers if yt-dlp strategies all failed
     for (const rp of getActiveRapidProviders()) {
-      const qr = await queryRapidProvider(rp, id, '192', getRapidKey(rp)).catch(() => ({}));
+      const qr = await queryRapidSmart(rp, id, '192').catch(() => ({}));
       if (!qr?.result?.url) continue;
       const ext = qr.result.ext === 'm4a' || qr.result.ext === 'webm' ? qr.result.ext : 'mp3';
       const streamOut = join(tmpdir(), `vh-stream-${id}.${ext}`);

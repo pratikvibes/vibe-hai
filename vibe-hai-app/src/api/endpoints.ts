@@ -118,8 +118,12 @@ export const endpoints = {
   deleteAccountOrHistory: (what: 'history' | 'account', password?: string) =>
     api<{ ok?: boolean }>('/api/account', 'DELETE', what === 'account' ? { what, password } : { what }),
 
-  streamTicket: (id: string) =>
-    api<{ ok?: boolean; url?: string; expiresIn?: number; code?: string }>('/api/stream/ticket', 'POST', { id }),
+  streamTicket: (id: string, meta?: { title?: string; artist?: string; duration?: number }) =>
+    api<{ ok?: boolean; url?: string; fallbackUrl?: string | null; expiresIn?: number; code?: string; error?: string }>(
+      '/api/stream/ticket',
+      'POST',
+      { id, title: meta?.title || '', artist: meta?.artist || '', duration: meta?.duration || 0 }
+    ),
 
   downloadTicket: (body: {
     id: string;

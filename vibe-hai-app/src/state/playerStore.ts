@@ -13,6 +13,10 @@ export type PlayerBridge = {
   seekTo: (seconds: number) => Promise<void>;
   setVolume: (vol0to100: number) => Promise<void>;
   stop: () => Promise<void>;
+  /** drop the natively pre-queued next song (queue / shuffle / repeat changed) */
+  invalidatePreload?: () => void;
+  /** let the native player loop the current song by itself (works with screen locked) */
+  setRepeatOne?: (on: boolean) => void;
 };
 
 let activeBridge: PlayerBridge | null = null;
@@ -32,6 +36,8 @@ let bumpCounter = 0;
 let saveQueueTimer: ReturnType<typeof setTimeout> | null = null;
 let fetchingAuto = false;
 let triedAutoKey = '';
+// index that next() will pick; shared with the native preloader so both always agree (shuffle!)
+let plannedIdx: number | null = null;
 
 function reportEvent(
   kind: 'finish' | 'skip' | 'part' | 'search' | 'like',
@@ -119,6 +125,10 @@ type PlayerState = {
   loadLyrics: (t: T) => Promise<void>;
   fillAutoplay: () => Promise<number>;
   savePositionNow: () => void;
+  /** the song that will naturally follow the current one (used to queue it natively in advance) */
+  peekNext: () => T | null;
+  /** native player already moved to the preloaded song: sync UI/queue without reloading audio */
+  advanceNative: (trackId: string) => void;
 };
 
 export const usePlayerStore = create<PlayerState>((set, get) => {
@@ -142,7 +152,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     get().fillAutoplay();
   };
 
-  const activateTrack = async (t: T, startPos = 0, shouldPlay = true) => {
+  const activateTrack = async (t: T, startPos = 0, shouldPlay = true, native = false) => {
     flushPreviousTrack();
     bumpCounter += 1;
     nowTrack = { t, prev: lastPlayedId, max: startPos, dur: t.duration || 0, played: false };
@@ -151,7 +161,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     set({ cur: startPos, dur: t.duration || 0, streamError: '' });
     get().loadLyrics(t);
     maybeTopUpAutoplay();
+    if (native) {
+      // audio is already playing natively; only the bookkeeping above was needed
+      set({ playing: true, buffering: false });
+      return;
+    }
     try {
+      activeBridge?.setRepeatOne?.(get().repeat === 'one');
       await activeBridge?.loadAndPlay(t, startPos, shouldPlay);
     } catch (e: any) {
       set({ streamError: e?.message || 'Could not start playback', playing: false, buffering: false });
@@ -173,7 +189,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     autoBusy: false,
     ctxName: '',
     vol: 80,
-    engineMode: 'iframe',
+    engineMode: 'stream',
     lyr: null,
     offset: 0,
     lyricsLoading: false,
@@ -181,7 +197,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     initPlayerState: async () => {
       try {
-        const [ctx, inl, rep, aut, volS, engS, localPos] = await Promise.all([
+        const [ctx, inl, rep, aut, volS, engS, localPos, eng2] = await Promise.all([
           AsyncStorage.getItem('vh_ctx'),
           AsyncStorage.getItem('vh_inlist'),
           AsyncStorage.getItem('vh_rep'),
@@ -189,13 +205,22 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           AsyncStorage.getItem('vh_vol'),
           AsyncStorage.getItem('vh_engine'),
           AsyncStorage.getItem('vh_pos'),
+          AsyncStorage.getItem('vh_engine_v2'),
         ]);
         if (ctx) set({ ctxName: ctx });
         if (inl === '1') set({ inList: true });
         if (rep === 'all' || rep === 'one') set({ repeat: rep });
         if (aut === '0') set({ autoplay: false });
         if (volS !== null) set({ vol: Number(volS) || 80 });
-        if (engS === 'iframe' || engS === 'stream') set({ engineMode: engS });
+        // v2: the hidden-WebView engine dies when the screen locks. Everybody moves to the native
+        // stream engine once; after that the user's own choice in Settings is respected.
+        if (eng2 === '1' && (engS === 'iframe' || engS === 'stream')) {
+          set({ engineMode: engS });
+        } else {
+          set({ engineMode: 'stream' });
+          AsyncStorage.setItem('vh_engine', 'stream').catch(() => {});
+          AsyncStorage.setItem('vh_engine_v2', '1').catch(() => {});
+        }
 
         const d = await endpoints.getQueue();
         const items: T[] = d.items || [];
@@ -221,6 +246,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     setEngineMode: (m) => {
       set({ engineMode: m });
       AsyncStorage.setItem('vh_engine', m).catch(() => {});
+      AsyncStorage.setItem('vh_engine_v2', '1').catch(() => {});
     },
 
     setPlaying: (playing) => set({ playing }),
@@ -272,6 +298,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const prevRep = get().repeat;
       const nextRep = !isList && prevRep === 'all' ? 'off' : prevRep;
       triedAutoKey = '';
+      plannedIdx = null;
       const cleanList = list.map((x) => ({ ...x, auto: false }));
       set({
         queue: cleanList,
@@ -290,6 +317,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     go: async (i) => {
       const { queue } = get();
       if (i < 0 || i >= queue.length) return;
+      plannedIdx = null;
       set({ idx: i });
       scheduleQueuePut();
       await activateTrack(queue[i], 0, true);
@@ -319,8 +347,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         return;
       }
       if (shuffle && queue.length > 1) {
-        let n = idx;
+        let n = plannedIdx !== null && plannedIdx !== idx && queue[plannedIdx] ? plannedIdx : idx;
         while (n === idx) n = Math.floor(Math.random() * queue.length);
+        plannedIdx = null;
         await get().go(n);
         return;
       }
@@ -381,6 +410,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       n.splice(at, 0, { ...t, auto: false });
       set({ queue: n });
       scheduleQueuePut();
+      if (at === idx + 1) { plannedIdx = null; activeBridge?.invalidatePreload?.(); }
       useAppStore.getState().say('Added to queue');
     },
 
@@ -394,6 +424,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       n.splice(idx + 1, 0, { ...t, auto: false });
       set({ queue: n });
       scheduleQueuePut();
+      plannedIdx = null;
+      activeBridge?.invalidatePreload?.();
       useAppStore.getState().say('Plays next');
     },
 
@@ -416,6 +448,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         from === idx ? to : from < idx && to >= idx ? idx - 1 : from > idx && to <= idx ? idx + 1 : idx;
       set({ queue: n, idx: nextIdx });
       scheduleQueuePut();
+      plannedIdx = null;
+      activeBridge?.invalidatePreload?.();
     },
 
     removeQ: (i) => {
@@ -433,6 +467,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const nextIdx = Math.max(0, Math.min(i < idx ? idx - 1 : idx, Math.max(0, n.length - 1)));
       set({ queue: n, idx: nextIdx });
       scheduleQueuePut();
+      plannedIdx = null;
+      activeBridge?.invalidatePreload?.();
     },
 
     clearQ: () => {
@@ -448,14 +484,23 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       });
       set({ queue: queue.filter((t, i) => i <= idx || t.auto) });
       scheduleQueuePut();
+      plannedIdx = null;
+      activeBridge?.invalidatePreload?.();
     },
 
-    setShuffle: (shuffle) => set({ shuffle }),
+    setShuffle: (shuffle) => {
+      set({ shuffle });
+      plannedIdx = null;
+      activeBridge?.invalidatePreload?.();
+    },
 
     cycleRepeat: () => {
       const { repeat, inList } = get();
       const nx: 'off' | 'all' | 'one' = repeat === 'off' ? (inList ? 'all' : 'one') : repeat === 'all' ? 'one' : 'off';
       set({ repeat: nx });
+      plannedIdx = null;
+      activeBridge?.invalidatePreload?.();
+      activeBridge?.setRepeatOne?.(nx === 'one');
       AsyncStorage.setItem('vh_rep', nx).catch(() => {});
       useAppStore.getState().say(nx === 'all' ? 'Looping playlist' : nx === 'one' ? 'Looping this song' : 'Loop off');
     },
@@ -505,6 +550,42 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           set({ offset: d.shift });
         }
       }
+    },
+
+    peekNext: () => {
+      const { repeat, shuffle, queue, idx, inList } = get();
+      if (!queue.length || repeat === 'one') return null;
+      if (shuffle && queue.length > 1) {
+        if (plannedIdx === null || plannedIdx === idx || !queue[plannedIdx]) {
+          let n = idx;
+          while (n === idx) n = Math.floor(Math.random() * queue.length);
+          plannedIdx = n;
+        }
+        return queue[plannedIdx] || null;
+      }
+      const lastOwn = queue.reduce((a, t, k) => (t.auto ? a : k), -1);
+      if (repeat === 'all' && inList && idx >= lastOwn) {
+        plannedIdx = queue.length > 1 ? 0 : null;
+        return queue.length > 1 ? queue[0] : null;
+      }
+      if (idx + 1 < queue.length) {
+        plannedIdx = idx + 1;
+        return queue[idx + 1];
+      }
+      plannedIdx = null;
+      return null;
+    },
+
+    advanceNative: (trackId) => {
+      const { queue, idx } = get();
+      let n = plannedIdx !== null && queue[plannedIdx]?.id === trackId ? plannedIdx : -1;
+      if (n < 0) n = queue.findIndex((x, k) => k > idx && x.id === trackId);
+      if (n < 0) n = queue.findIndex((x) => x.id === trackId);
+      if (n < 0) return;
+      plannedIdx = null;
+      set({ idx: n });
+      scheduleQueuePut();
+      activateTrack(queue[n], 0, true, true).catch(() => {});
     },
 
     fillAutoplay: async () => {

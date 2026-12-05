@@ -2,6 +2,7 @@ import { Alert, PermissionsAndroid, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as IntentLauncher from 'expo-intent-launcher';
 import * as Application from 'expo-application';
+import { isBatteryUnrestricted } from '../../modules/vibe-saver';
 
 const BATTERY_PROMPT_KEY = 'vh_battery_prompted';
 
@@ -39,6 +40,7 @@ export async function openBatterySettings(): Promise<void> {
 
 export async function promptKeepMusicPlayingOnce(): Promise<void> {
   if (Platform.OS !== 'android') return;
+  if (isBatteryUnrestricted()) return; // already allowed, do not nag
   try {
     const done = await AsyncStorage.getItem(BATTERY_PROMPT_KEY);
     if (done === '1') return;

@@ -1,6 +1,11 @@
 import TrackPlayer, { Event } from 'react-native-track-player';
 import { usePlayerStore } from '@/state/playerStore';
 
+/**
+ * Runs inside the Android foreground service (also with the screen locked / app in background).
+ * It only reacts to notification / lock-screen / headset buttons. Play-state syncing (including audio
+ * focus ducking, which autoHandleInterruptions already handles natively) lives in engineB.ts.
+ */
 export async function playbackService() {
   TrackPlayer.addEventListener(Event.RemotePlay, () => {
     usePlayerStore.getState().setPlaying(true);
@@ -8,6 +13,11 @@ export async function playbackService() {
   });
 
   TrackPlayer.addEventListener(Event.RemotePause, () => {
+    usePlayerStore.getState().setPlaying(false);
+    TrackPlayer.pause().catch(() => {});
+  });
+
+  TrackPlayer.addEventListener(Event.RemoteStop, () => {
     usePlayerStore.getState().setPlaying(false);
     TrackPlayer.pause().catch(() => {});
   });
@@ -22,15 +32,5 @@ export async function playbackService() {
 
   TrackPlayer.addEventListener(Event.RemoteSeek, (ev) => {
     usePlayerStore.getState().seekTo(ev.position).catch(() => {});
-  });
-
-  TrackPlayer.addEventListener(Event.RemoteDuck, async (ev) => {
-    if (ev.paused || ev.permanent) {
-      usePlayerStore.getState().setPlaying(false);
-      await TrackPlayer.pause().catch(() => {});
-    } else if (!ev.paused) {
-      usePlayerStore.getState().setPlaying(true);
-      await TrackPlayer.play().catch(() => {});
-    }
   });
 }

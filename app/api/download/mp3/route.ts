@@ -1,6 +1,6 @@
 import { getUserId, json, unauth } from '@/lib/auth';
 import { findJioSaavnStrictAudio } from '@/lib/jiosaavn';
-import { isRapidApiConfigured, iterRapidApiCandidates } from '@/lib/rapidapi';
+import { invalidateRapidCache, isRapidApiConfigured, iterRapidApiCandidates } from '@/lib/rapidapi';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -57,7 +57,7 @@ async function fetchCdnWithRetry(url: string, signal: AbortSignal): Promise<Resp
       Origin: 'https://ytmp3.cc',
     },
   ];
-  const delays = [800, 1500];
+  const delays = [600, 1200];
 
   for (let i = 0; i < profiles.length; i++) {
     try {
@@ -70,7 +70,7 @@ async function fetchCdnWithRetry(url: string, signal: AbortSignal): Promise<Resp
         const ct = (cdn.headers.get('content-type') || '').toLowerCase();
         if (!ct.includes('text/html')) return cdn;
       }
-      if ((cdn.status === 404 || cdn.status === 429 || cdn.status >= 500) && i < profiles.length - 1) {
+      if ((cdn.status === 403 || cdn.status === 404 || cdn.status === 429 || cdn.status >= 500) && i < profiles.length - 1) {
         await new Promise((r) => setTimeout(r, delays[i]));
         continue;
       }
@@ -102,7 +102,11 @@ async function tryRapidApiStream(
   for await (const step of iterRapidApiCandidates(id, q, dur, signal)) {
     if (!step.result?.url) continue;
     const cdn = await fetchCdnWithRetry(step.result.url, signal);
-    if (!cdn || !cdn.body) continue;
+    if (!cdn || !cdn.body) {
+      // the cached / fresh link is dead -> never serve it again, let the next provider try
+      invalidateRapidCache(id);
+      continue;
+    }
 
     const ct = (cdn.headers.get('content-type') || '').toLowerCase();
     const isMp3 = step.result.ext === 'mp3' || ct.includes('audio/mpeg');
