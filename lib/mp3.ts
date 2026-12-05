@@ -57,14 +57,17 @@ export function mapDownloadError(code?: string, serverMessage?: string): string 
 
 export function formatSourceName(source?: string | null): string {
   if (!source) return '';
-  switch (source.toLowerCase()) {
-    case 'jiosaavn':
-      return 'JioSaavn';
-    case 'youtube':
-      return 'YouTube';
-    default:
-      return source;
+  const low = source.toLowerCase();
+  if (low === 'jiosaavn') return 'JioSaavn';
+  if (low === 'youtube') return 'YouTube';
+  if (low.startsWith('converter:')) {
+    const [, site, mode] = low.split(':');
+    return mode === 'playwright' ? `${site || 'Converter'} (Render)` : site || 'Converter';
   }
+  if (low.startsWith('rapidapi:')) {
+    return source.slice('rapidapi:'.length) || 'RapidAPI';
+  }
+  return source;
 }
 
 export function estimateBytes(durationSecs: number, kbps: Bitrate): number {

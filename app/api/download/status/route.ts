@@ -1,4 +1,5 @@
 import { getUserId, json, unauth } from '@/lib/auth';
+import { CONVERTER_SITES, getConverterHealth } from '@/lib/converters';
 import { getActiveRapidProviders, getRapidHealth, isRapidApiConfigured } from '@/lib/rapidapi';
 
 export const dynamic = 'force-dynamic';
@@ -34,6 +35,9 @@ export async function GET() {
 
   return json({
     workerConfigured,
+    converterScrapersEnabled: process.env.CONVERTER_SCRAPERS !== '0',
+    converterSites: CONVERTER_SITES,
+    converterHealth: getConverterHealth(),
     rapidApiConfigured: isRapidApiConfigured(),
     rapidApiProviders: getActiveRapidProviders(),
     rapidApiHealth: getRapidHealth(),

@@ -1,4 +1,5 @@
 import { getUserId, json, unauth } from '@/lib/auth';
+import { getConverterHealth, raceConverterSitesHttp, type ConverterResult } from '@/lib/converters';
 import { findJioSaavnStrictAudio } from '@/lib/jiosaavn';
 import { invalidateRapidCache, isRapidApiConfigured, iterRapidApiCandidates } from '@/lib/rapidapi';
 
@@ -29,6 +30,36 @@ function normalizeWorkerUrl(raw?: string): string | null {
   if (!trimmed) return null;
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   return `https://${trimmed}`;
+}
+
+function isConverterScrapingEnabled(): boolean {
+  return process.env.CONVERTER_SCRAPERS !== '0';
+}
+
+function buildConverterResponse(
+  result: ConverterResult,
+  cdn: Response,
+  id: string,
+  title: string,
+  artist: string,
+  tags: string,
+): Response {
+  const baseName = safeName(title || result.title || '', artist, id);
+  const ct = (cdn.headers.get('content-type') || '').toLowerCase();
+  const isMp3 = result.ext === 'mp3' || ct.includes('audio/mpeg');
+  const headers = new Headers({
+    'Content-Type': isMp3 ? 'audio/mpeg' : cdn.headers.get('content-type') || 'audio/mp4',
+    'Content-Disposition': contentDisposition(`${baseName}.mp3`),
+    'X-Audio-Format': isMp3 ? 'mp3' : 'raw',
+    'X-Download-Mode': isMp3 ? 'worker' : 'fallback',
+    'X-Source': `converter:${result.provider}:${result.mode}`,
+    'X-Matched-Title': result.title || title || id,
+    'Cache-Control': 'no-store',
+  });
+  if (tags === '1' && isMp3) headers.set('X-Needs-Tags', '1');
+  const len = cdn.headers.get('content-length');
+  if (len) headers.set('Content-Length', len);
+  return new Response(cdn.body, { status: 200, headers });
 }
 
 async function fetchCdnWithRetry(url: string, signal: AbortSignal): Promise<Response | null> {
@@ -186,8 +217,29 @@ export async function GET(req: Request) {
   const timer = setTimeout(() => ctl.abort(), 58000);
   const combinedSignal = AbortSignal.any([req.signal, ctl.signal]);
 
+  // Priority 1: Next.js Smart-HTTP Parallel Converter Race (y2mate.gs || mp3convert.org || youtubemp3free.com)
+  let httpRaceAttempts: any[] = [];
+  let skipHttpOnWorker = false;
+  if (isConverterScrapingEnabled()) {
+    try {
+      const race = await raceConverterSitesHttp(id, q, combinedSignal, base ? 11_000 : 16_000);
+      httpRaceAttempts = race.attempts;
+      if (race.winner) {
+        clearTimeout(timer);
+        return buildConverterResponse(race.winner.result, race.winner.stream, id, title, artist, tags);
+      }
+      skipHttpOnWorker = !race.needsPlaywright ? false : true;
+    } catch (err: any) {
+      if (err?.name === 'AbortError' && req.signal.aborted) {
+        clearTimeout(timer);
+        return json({ ok: false, code: 'aborted', message: 'Download canceled' }, 499);
+      }
+    }
+  }
+
   if (!base) {
     try {
+      // Priority 2: RapidAPI chain
       if (isRapidApiConfigured()) {
         const rapidResp = await tryRapidApiStream(id, q, dur, title, artist, tags, combinedSignal);
         if (rapidResp) {
@@ -195,28 +247,19 @@ export async function GET(req: Request) {
           return rapidResp;
         }
       }
+      // Priority 3: Strict JioSaavn fallback
       const jioResp = await tryJioSaavnStream(id, q, dur, title, artist, combinedSignal);
       clearTimeout(timer);
       if (jioResp) return jioResp;
 
-      if (!isRapidApiConfigured() && (!title || dur <= 0)) {
-        return json(
-          {
-            ok: false,
-            code: 'worker_unconfigured',
-            message: 'MP3 worker is not configured on this server.',
-            error: 'MP3_WORKER_URL and RAPIDAPI_KEY are not configured.',
-          },
-          503,
-        );
-      }
-
       return json(
         {
           ok: false,
-          code: 'no_exact_match',
-          message: 'Could not download MP3 from RapidAPI or JioSaavn for this track.',
-          error: 'RapidAPI and JioSaavn failed',
+          code: 'youtube_failed',
+          message: 'Could not download MP3 from converters, RapidAPI, or JioSaavn for this track.',
+          error: 'Converter race, RapidAPI, and JioSaavn failed',
+          attempts: httpRaceAttempts,
+          converterHealth: getConverterHealth(),
         },
         422,
       );
@@ -235,10 +278,12 @@ export async function GET(req: Request) {
   }
 
   try {
+    // Delegate to Docker worker for Playwright render fallback + ffmpeg encoding -> RapidAPI -> JioSaavn
     const u = new URL('/mp3', base.endsWith('/') ? base : `${base}/`);
     u.searchParams.set('id', id);
     u.searchParams.set('q', q);
     u.searchParams.set('tags', tags);
+    if (skipHttpOnWorker) u.searchParams.set('skip_http', '1');
     if (title) u.searchParams.set('title', title);
     if (artist) u.searchParams.set('artist', artist);
     if (dur > 0) u.searchParams.set('dur', String(dur));

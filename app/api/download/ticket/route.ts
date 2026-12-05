@@ -35,8 +35,10 @@ export async function POST(req: Request) {
 
   const base = normalizeWorkerUrl(process.env.MP3_WORKER_URL);
   const secret = process.env.MP3_WORKER_SECRET?.trim() || '';
+  const scrapersEnabled = process.env.CONVERTER_SCRAPERS !== '0';
+
   if (!base) {
-    if (isRapidApiConfigured()) {
+    if (scrapersEnabled || isRapidApiConfigured()) {
       const origin = new URL(req.url).origin;
       const u = new URL('/api/download/mp3', origin);
       u.searchParams.set('id', id);

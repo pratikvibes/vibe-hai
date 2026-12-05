@@ -28,8 +28,10 @@ COPY --from=pot_builder /pot/server/package.json /opt/bgutil-pot/package.json
 
 WORKDIR /app
 COPY package.json ./
-RUN npm install --omit=dev --no-audit --no-fund
-COPY server.mjs start.sh ./
+RUN npm install --omit=dev --no-audit --no-fund \
+  && npx playwright install chromium --with-deps \
+  && rm -rf /var/lib/apt/lists/*
+COPY server.mjs converters.mjs start.sh ./
 RUN chmod +x /app/start.sh
 
 ENV PORT=8080

@@ -51,6 +51,7 @@ export function useDownloadManager(say: (msg: string) => void) {
   const [batch, setBatch] = useState<DlBatch | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [workerConfigured, setWorkerConfigured] = useState<boolean | null>(null);
+  const [scrapersEnabled, setScrapersEnabled] = useState<boolean>(true);
 
   const [bitrate, setBitrateState] = useState<Bitrate>(192);
   const [embedTags, setEmbedTagsState] = useState(true);
@@ -73,6 +74,7 @@ export function useDownloadManager(say: (msg: string) => void) {
     api('/api/download/status')
       .then((d) => {
         if (typeof d?.workerConfigured === 'boolean') setWorkerConfigured(d.workerConfigured);
+        if (typeof d?.converterScrapersEnabled === 'boolean') setScrapersEnabled(d.converterScrapersEnabled);
       })
       .catch(() => {});
   }, []);
@@ -133,11 +135,15 @@ export function useDownloadManager(say: (msg: string) => void) {
         const savedPath = await triggerBrowserSave(blob, filename, (pct) =>
           updateTask(key, { status: 'saving', progress: pct }),
         );
-        const isMatchedFallback = matchedSource && matchedSource !== 'youtube' && !matchedSource.startsWith('rapidapi:');
+        const isMatchedFallback =
+          matchedSource &&
+          matchedSource !== 'youtube' &&
+          !matchedSource.startsWith('rapidapi:') &&
+          !matchedSource.startsWith('converter:');
         updateTask(key, {
           status: 'done',
           progress: 100,
-          ...(isMatchedFallback ? { matchedSource, matchedTitle } : {}),
+          ...(matchedSource ? { matchedSource, matchedTitle } : {}),
         });
         if (isMatchedFallback) {
           say(`Saved ${track.title} (matched from ${formatSourceName(matchedSource)})`);
@@ -410,6 +416,7 @@ export function useDownloadManager(say: (msg: string) => void) {
     drawerOpen,
     setDrawerOpen,
     workerConfigured,
+    scrapersEnabled,
     bitrate,
     setBitrate,
     embedTags,
@@ -504,6 +511,7 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
     drawerOpen,
     setDrawerOpen,
     workerConfigured,
+    scrapersEnabled,
     bitrate,
     setBitrate,
     embedTags,
@@ -631,8 +639,12 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
 
             <p className="dl-footnote">
               {workerConfigured
-                ? 'High-speed server MP3 conversion active.'
-                : 'Built-in browser MP3 encoder active — playback continues uninterrupted.'}
+                ? scrapersEnabled
+                  ? 'Converter scraping + high-speed server MP3 conversion active.'
+                  : 'High-speed server MP3 conversion active.'
+                : scrapersEnabled
+                  ? 'Converter-first MP3 resolution active — playback continues uninterrupted.'
+                  : 'Built-in browser MP3 encoder active — playback continues uninterrupted.'}
             </p>
           </section>
         </div>
@@ -865,7 +877,9 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
                           ? `Saving to device ${t.progress}%`
                           : t.status === 'done'
                           ? t.matchedSource
-                            ? `Matched from ${formatSourceName(t.matchedSource)}: ${t.matchedTitle || t.track.title}`
+                            ? t.matchedSource.startsWith('converter:') || t.matchedSource.startsWith('rapidapi:')
+                              ? `Saved via ${formatSourceName(t.matchedSource)}`
+                              : `Matched from ${formatSourceName(t.matchedSource)}: ${t.matchedTitle || t.track.title}`
                             : 'Saved'
                           : t.status === 'canceled'
                           ? 'Canceled'

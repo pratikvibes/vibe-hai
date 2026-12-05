@@ -5,6 +5,13 @@ import { createReadStream, existsSync, statSync, unlinkSync, writeFileSync, read
 import { readFile, stat, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import {
+  CONVERTER_SITES,
+  getPlaywrightStatus,
+  getWorkerConverterHealth,
+  raceConverterSitesHttpToFile,
+  raceConverterSitesPlaywrightToFile,
+} from './converters.mjs';
 
 const app = express();
 const PORT = Number(process.env.PORT || 8080);
@@ -1131,6 +1138,12 @@ app.get('/health', (_req, res) => {
   res.status(200).json({
     ok: true,
     service: 'vibe-hai-mp3-worker',
+    converters: {
+      enabled: process.env.CONVERTER_SCRAPERS !== '0',
+      sites: CONVERTER_SITES,
+      health: getWorkerConverterHealth(),
+      playwright: getPlaywrightStatus(),
+    },
     rapidapi: { configured: rapidProviders.length > 0, providers: rapidProviders },
     ytdlp: ytdlpVersion,
     pot: potReady,
@@ -1190,6 +1203,7 @@ app.get('/mp3', async (req, res) => {
   const artist = String(req.query.artist || '').trim().slice(0, 100);
   const dur = Math.max(0, Math.round(Number(req.query.dur || req.query.duration || 0)) || 0);
   const skipTags = req.query.tags === '0';
+  const skipHttp = req.query.skip_http === '1';
   const fallbackReq = req.query.fallback === '1';
   const uid = String(req.query.uid || '');
 
@@ -1234,15 +1248,80 @@ app.get('/mp3', async (req, res) => {
   };
 
   try {
-    console.log(`[worker] GET /mp3 id=${id} q=${q}k dur=${dur}s jiosaavn=${FALLBACK_ALLOWED} active=${activeJobs}/${MAX_JOBS}`);
+    console.log(`[worker] GET /mp3 id=${id} q=${q}k dur=${dur}s skipHttp=${skipHttp} jiosaavn=${FALLBACK_ALLOWED} active=${activeJobs}/${MAX_JOBS}`);
 
     const coverPromise = skipTags ? Promise.resolve(false) : fetchCoverToFile(id, coverPath);
     hasCover = await coverPromise;
 
     const tried = [];
     let lastCode = 'youtube_failed';
-    let lastDetail = 'RapidAPI extraction failed';
-    let lastStrategy = 'rapidapi';
+    let lastDetail = 'Converter and RapidAPI extraction failed';
+    let lastStrategy = 'converter';
+
+    // Priority 0: Parallel Converter Race (y2mate.gs || mp3convert.org || youtubemp3free.com)
+    // Stage 1: Smart HTTP extraction; Stage 2: Playwright extreme-render fallback on escalation
+    if (process.env.CONVERTER_SCRAPERS !== '0') {
+      const convRawBase = join(tmpdir(), `vh-conv-${id}-${jobId}`);
+      let convWinner = null;
+
+      if (!skipHttp) {
+        tried.push('converters:http');
+        lastStrategy = 'converters:http';
+        const httpRace = await raceConverterSitesHttpToFile(id, q, convRawBase, clientCtl.signal, 14_000).catch(() => null);
+        if (httpRace?.winner) convWinner = httpRace.winner;
+        else if (httpRace?.attempts?.length) {
+          lastDetail = httpRace.attempts.map((a) => `${a.provider}:${a.reason || 'failed'}`).join('; ');
+        }
+      }
+
+      if (!convWinner && !clientCtl.signal.aborted) {
+        tried.push('converters:playwright');
+        lastStrategy = 'converters:playwright';
+        const pwRace = await raceConverterSitesPlaywrightToFile(id, q, convRawBase, clientCtl.signal, 25_000).catch(() => null);
+        if (pwRace?.winner) convWinner = pwRace.winner;
+        else if (pwRace?.attempts?.length) {
+          lastDetail = pwRace.attempts.map((a) => `${a.provider}(pw):${a.reason || 'failed'}`).join('; ');
+        }
+      }
+
+      if (convWinner?.filePath) {
+        const label = `converter:${convWinner.result.provider}:${convWinner.result.mode}`;
+        const conv = await runUrlToMp3File(
+          convWinner.filePath,
+          outPath,
+          hasCover ? coverPath : '',
+          q,
+          title,
+          artist,
+          skipTags,
+          25000,
+          clientCtl.signal,
+        );
+        try { if (existsSync(convWinner.filePath)) unlinkSync(convWinner.filePath); } catch {}
+        if (conv.aborted) {
+          cleanupTemp();
+          return;
+        }
+        if (conv.ok) {
+          lastOk = { id, strategy: label, source: label, bytes: conv.size, at: new Date().toISOString() };
+          console.log(`[worker] Streamed ${label} id=${id} bytes=${conv.size}`);
+          const baseName = safeName(title, artist, id);
+          sendFileAndCleanup(req, res, outPath, conv.size, [outPath, hasCover ? coverPath : ''], {
+            'Content-Type': 'audio/mpeg',
+            'Content-Disposition': contentDisposition(`${baseName}.mp3`),
+            'X-Audio-Format': 'mp3',
+            'X-Download-Mode': 'worker',
+            'X-Source': label,
+            'X-Matched-Title': convWinner.result.title || title || id,
+            'Cache-Control': 'no-store',
+          });
+          return;
+        }
+        lastDetail = `${label}: ${conv.error || 'ffmpeg_failed'}`;
+        console.warn(`[worker] ${label} encode failed id=${id}: ${conv.error}`);
+        try { if (existsSync(outPath)) unlinkSync(outPath); } catch {}
+      }
+    }
 
     // Priority 1: RapidAPI YouTube-to-MP3 chain (youtube-mp36 -> nikzeferis)
     const rapidProviders = getActiveRapidProviders();
