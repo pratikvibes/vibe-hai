@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from './Icon';
 import { PlaylistCover } from './Cover';
 import { MAX_LIST, countOf } from '@/api/types';
@@ -16,6 +17,7 @@ import { endpoints } from '@/api/endpoints';
 import { getMergedLists, useAppStore } from '@/state/appStore';
 import { usePlayerStore } from '@/state/playerStore';
 import { formatSourceName, useDownloadsStore, type DlQuality } from '@/state/downloadsStore';
+import { SkelBox } from './Skeletons';
 import { C, FONT, R, u } from '@/theme/tokens';
 
 function SheetBackdrop({
@@ -80,18 +82,22 @@ export function GlobalSheets() {
   const cancelTask = useDownloadsStore((s) => s.cancelTask);
   const clearFinished = useDownloadsStore((s) => s.clearFinished);
 
+  const insets = useSafeAreaInsets();
   const [actItems, setActItems] = useState<any[] | null>(null);
 
   useEffect(() => {
     if (!activityOpen) return;
     setActItems(null);
-    endpoints.activity().then((d) => {
-      setActItems(d.items || []);
-      if (d.unread) {
-        endpoints.markActivityRead().catch(() => {});
-        setUnreadActivity(0);
-      }
-    });
+    endpoints
+      .activity()
+      .then((d) => {
+        setActItems(d.items || []);
+        if (d.unread) {
+          endpoints.markActivityRead().catch(() => {});
+          setUnreadActivity(0);
+        }
+      })
+      .catch(() => setActItems([]));
   }, [activityOpen, setUnreadActivity]);
 
   const lists = getMergedLists(rawLists, openListDetail);
@@ -329,45 +335,68 @@ export function GlobalSheets() {
         </ScrollView>
       </SheetBackdrop>
 
-      {/* Activity notification sheet */}
-      <SheetBackdrop visible={activityOpen} onClose={() => setActivityOpen(false)}>
-        <View style={styles.rowBetween}>
-          <Text style={styles.sheetTitle}>Activity</Text>
-          <Text style={styles.countTag}>Last 30 days</Text>
-        </View>
-        <ScrollView style={{ maxHeight: u(340) }}>
-          {!actItems ? (
-            <Text style={styles.muteText}>Loading activity...</Text>
-          ) : !actItems.length ? (
-            <Text style={styles.muteText}>Nothing yet. Playlists, follows and collaborators show up here.</Text>
-          ) : (
-            actItems.map((a) => (
-              <Pressable
-                key={a.id}
-                style={[styles.actRow, a.fresh && styles.actFresh]}
-                onPress={() => {
-                  setActivityOpen(false);
-                  if (a.kind === 'followed_you' || a.kind === 'you_followed') {
-                    if (a.actor) router.push(`/u/${encodeURIComponent(a.actor)}` as any);
-                  } else if (a.playlist_exists && a.playlist_id) {
-                    router.push(`/playlist/${a.playlist_id}` as any);
-                  }
-                }}
-              >
-                <Icon n="bell" size={u(16)} color={C.accent} />
-                <Text style={styles.actText}>
-                  {a.kind === 'playlist_created' && `You created "${a.playlist_name}"`}
-                  {a.kind === 'playlist_deleted' && `You deleted "${a.playlist_name}"`}
-                  {a.kind === 'followed_you' && `@${a.actor} started following you`}
-                  {a.kind === 'you_followed' && `You started following @${a.actor}`}
-                  {a.kind === 'collab_joined' && `@${a.actor} joined "${a.playlist_name}" as a collaborator`}
-                  {a.kind === 'collab_added_you' && `@${a.actor} added you to "${a.playlist_name}" as a collaborator`}
-                </Text>
-              </Pressable>
-            ))
-          )}
-        </ScrollView>
-      </SheetBackdrop>
+      {/* Activity notification dropdown (drops from the top, under the bell, like the website) */}
+      <Modal
+        visible={activityOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setActivityOpen(false)}
+      >
+        <Pressable style={styles.dropScrim} onPress={() => setActivityOpen(false)}>
+          <Pressable
+            style={[styles.dropPanel, { top: insets.top + u(52) }]}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.dropCaret} />
+            <View style={styles.rowBetween}>
+              <Text style={styles.sheetTitle}>Activity</Text>
+              <Text style={styles.countTag}>Last 30 days</Text>
+            </View>
+            <ScrollView style={{ maxHeight: u(340) }}>
+              {!actItems ? (
+                <View style={{ gap: u(14), paddingVertical: u(6) }}>
+                  {[0, 1, 2, 3].map((i) => (
+                    <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: u(10) }}>
+                      <SkelBox w={u(16)} h={u(16)} r={8} />
+                      <View style={{ flex: 1, gap: u(6) }}>
+                        <SkelBox w={`${88 - (i % 2) * 18}%`} h={u(12)} />
+                        <SkelBox w={`${46 + (i % 3) * 8}%`} h={u(10)} />
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              ) : !actItems.length ? (
+                <Text style={styles.muteText}>Nothing yet. Playlists, follows and collaborators show up here.</Text>
+              ) : (
+                actItems.map((a) => (
+                  <Pressable
+                    key={a.id}
+                    style={[styles.actRow, a.fresh && styles.actFresh]}
+                    onPress={() => {
+                      setActivityOpen(false);
+                      if (a.kind === 'followed_you' || a.kind === 'you_followed') {
+                        if (a.actor) router.push(`/u/${encodeURIComponent(a.actor)}` as any);
+                      } else if (a.playlist_exists && a.playlist_id) {
+                        router.push(`/playlist/${a.playlist_id}` as any);
+                      }
+                    }}
+                  >
+                    <Icon n="bell" size={u(16)} color={C.accent} />
+                    <Text style={styles.actText}>
+                      {a.kind === 'playlist_created' && `You created "${a.playlist_name}"`}
+                      {a.kind === 'playlist_deleted' && `You deleted "${a.playlist_name}"`}
+                      {a.kind === 'followed_you' && `@${a.actor} started following you`}
+                      {a.kind === 'you_followed' && `You started following @${a.actor}`}
+                      {a.kind === 'collab_joined' && `@${a.actor} joined "${a.playlist_name}" as a collaborator`}
+                      {a.kind === 'collab_added_you' && `@${a.actor} added you to "${a.playlist_name}" as a collaborator`}
+                    </Text>
+                  </Pressable>
+                ))
+              )}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </>
   );
 }
@@ -392,6 +421,38 @@ function MenuBtn({
 }
 
 const styles = StyleSheet.create({
+  dropScrim: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+  },
+  dropPanel: {
+    position: 'absolute',
+    left: u(12),
+    right: u(12),
+    backgroundColor: C.bg2,
+    borderRadius: u(14),
+    borderWidth: 1,
+    borderColor: C.line,
+    padding: u(14),
+    gap: u(10),
+    shadowColor: '#000',
+    shadowOpacity: 0.4,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 12,
+  },
+  dropCaret: {
+    position: 'absolute',
+    top: -u(6),
+    right: u(62),
+    width: u(12),
+    height: u(12),
+    backgroundColor: C.bg2,
+    borderLeftWidth: 1,
+    borderTopWidth: 1,
+    borderColor: C.line,
+    transform: [{ rotate: '45deg' }],
+  },
   scrim: {
     flex: 1,
     backgroundColor: C.scrim,
