@@ -1,8 +1,13 @@
 import React, { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
-import { registerPlayerBridge, usePlayerStore, type PlayerBridge } from '@/state/playerStore';
+import { registerPlayerBridge, usePlayerStore } from '@/state/playerStore';
 import { createEngineBBridge } from './engineB';
-import { EngineAHost } from './engineA';
+import { EngineAHost, type EngineAHandle } from './engineA';
+import {
+  clearNotification,
+  syncNotificationPlaying,
+  syncNotificationTrack,
+} from './mediaNotification';
 import {
   ensureNotificationPermission,
   promptKeepMusicPlayingOnce,
@@ -18,7 +23,7 @@ export default function PlayerHost() {
   const savePositionNow = usePlayerStore((s) => s.savePositionNow);
   const playing = usePlayerStore((s) => s.playing);
 
-  const engineARef = useRef<PlayerBridge>(null);
+  const engineARef = useRef<EngineAHandle>(null);
   const promptedBg = useRef(false);
 
   // Ask for the notification permission as soon as the player mounts (Android 13+): without it the
@@ -51,17 +56,37 @@ export default function PlayerHost() {
   useEffect(() => {
     if (engineMode === 'iframe') {
       registerPlayerBridge({
-        loadAndPlay: async (t, start, autoplay) => {
+        loadAndPlay: async (t, start, autoplay = true) => {
+          // Sync notification BEFORE starting YouTube audio so ExoPlayer completes its
+          // one-time foreground-service setup first and never steals WebView audio focus.
+          if (autoplay) {
+            await syncNotificationTrack(t, true).catch(() => {});
+          }
           await engineARef.current?.loadAndPlay(t, start, autoplay);
         },
-        play: async () => engineARef.current?.play(),
-        pause: async () => engineARef.current?.pause(),
+        play: async () => {
+          const st = usePlayerStore.getState();
+          const curTrack = st.queue[st.idx];
+          if (curTrack) {
+            await syncNotificationTrack(curTrack, true).catch(() => {});
+          }
+          await engineARef.current?.play();
+          engineARef.current?.nudgeResume();
+        },
+        pause: async () => {
+          await engineARef.current?.pause();
+          await syncNotificationPlaying(false).catch(() => {});
+        },
         seekTo: async (s) => engineARef.current?.seekTo(s),
         setVolume: async (v) => engineARef.current?.setVolume(v),
-        stop: async () => engineARef.current?.stop(),
+        stop: async () => {
+          await engineARef.current?.stop();
+          await clearNotification().catch(() => {});
+        },
       });
       return () => {
         engineARef.current?.stop().catch(() => {});
+        clearNotification().catch(() => {});
         registerPlayerBridge(null);
       };
     }
@@ -92,11 +117,23 @@ export default function PlayerHost() {
   return (
     <EngineAHost
       ref={engineARef}
-      onPlaying={setPlaying}
+      onPlaying={(v) => {
+        setPlaying(v);
+        const st = usePlayerStore.getState();
+        const curTrack = st.queue[st.idx];
+        if (v && curTrack) {
+          syncNotificationTrack(curTrack, true).catch(() => {});
+        } else {
+          syncNotificationPlaying(false).catch(() => {});
+        }
+      }}
       onBuffering={setBuffering}
       onProgress={(c, d) => setProgress(c, d)}
       onEnded={() => next(true).catch(() => {})}
-      onError={(msg) => setStreamError(msg)}
+      onError={(msg) => {
+        setStreamError(msg);
+        syncNotificationPlaying(false).catch(() => {});
+      }}
     />
   );
 }

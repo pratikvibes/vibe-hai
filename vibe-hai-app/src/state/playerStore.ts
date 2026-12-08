@@ -108,6 +108,8 @@ type PlayerState = {
 
   playNow: (list: T[], i?: number, name?: string, isList?: boolean) => Promise<void>;
   go: (i: number) => Promise<void>;
+  play: () => Promise<void>;
+  pause: () => Promise<void>;
   toggle: () => Promise<void>;
   next: (auto?: boolean) => Promise<void>;
   prev: () => Promise<void>;
@@ -123,6 +125,7 @@ type PlayerState = {
   cycleRepeat: () => void;
   setAutoplay: (on: boolean) => void;
   setVol: (v: number) => void;
+  setTemporaryVolume: (v: number | null) => void;
   setOffset: (v: number) => void;
   setAb: (next: Partial<AbLoop>, jumpIfOutside?: boolean) => void;
   clearAb: () => void;
@@ -337,17 +340,28 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       await activateTrack(queue[i], 0, true);
     },
 
+    play: async () => {
+      const { queue, idx } = get();
+      const t = queue[idx];
+      if (!t) return;
+      set({ playing: true, streamError: '' });
+      await activeBridge?.play();
+    },
+
+    pause: async () => {
+      set({ playing: false });
+      await activeBridge?.pause();
+    },
+
     toggle: async () => {
       const { queue, idx, playing } = get();
       const t = queue[idx];
       if (!t) return;
       useAppStore.getState().tapHaptic();
       if (playing) {
-        set({ playing: false });
-        await activeBridge?.pause();
+        await get().pause();
       } else {
-        set({ playing: true });
-        await activeBridge?.play();
+        await get().play();
       }
     },
 
@@ -547,6 +561,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({ vol });
       AsyncStorage.setItem('vh_vol', String(vol)).catch(() => {});
       activeBridge?.setVolume(vol).catch(() => {});
+    },
+
+    setTemporaryVolume: (tempVol) => {
+      const target = tempVol === null ? get().vol : tempVol;
+      activeBridge?.setVolume(target).catch(() => {});
     },
 
     setOffset: (offset) => {
