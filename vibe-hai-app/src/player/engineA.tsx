@@ -13,8 +13,9 @@ var player = null, ready = false, pending = null, tick = null;
 function post(o){ try { window.ReactNativeWebView.postMessage(JSON.stringify(o)); } catch(e){} }
 function onYouTubeIframeAPIReady(){
   player = new YT.Player('yt', {
-    height: '120', width: '120',
-    playerVars: { playsinline: 1, controls: 0, rel: 0 },
+    height: '200', width: '200',
+    host: 'https://www.youtube.com',
+    playerVars: { playsinline: 1, controls: 0, rel: 0, enablejsapi: 1, origin: location.origin, widget_referrer: location.origin },
     events: {
       onReady: function(){
         ready = true;
@@ -75,7 +76,9 @@ export const EngineAHost = React.forwardRef<
     <View style={styles.hidden} pointerEvents="none">
       <WebView
         ref={webRef}
-        source={{ html: HTML, baseUrl: 'https://www.youtube.com' }}
+        source={{ html: HTML, baseUrl: 'https://vibehai.us.ci' }}
+        originWhitelist={['*']}
+        userAgent="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
         allowsInlineMediaPlayback
         mediaPlaybackRequiresUserAction={false}
         javaScriptEnabled
@@ -99,7 +102,15 @@ export const EngineAHost = React.forwardRef<
               props.onProgress(m.cur || 0, m.dur || 0);
             } else if (m.type === 'err') {
               props.onPlaying(false);
-              props.onError('YouTube IFrame player error');
+              const why: Record<number, string> = {
+                2: 'bad video id',
+                5: 'player cannot play it (html5)',
+                100: 'video not found or private',
+                101: 'owner blocked embedding',
+                150: 'owner blocked embedding',
+                153: 'player setup error (referrer)',
+              };
+              props.onError(`YouTube error ${m.code}: ${why[m.code] || 'unknown'}`);
             }
           } catch {}
         }}
@@ -113,10 +124,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: -9999,
     top: -9999,
-    width: 1,
-    height: 1,
+    width: 200,
+    height: 200,
     opacity: 0,
     zIndex: -1,
-    overflow: 'hidden',
   },
 });
