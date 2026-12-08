@@ -8,100 +8,51 @@ import TrackPlayer, {
 import type { T } from '@/api/types';
 
 /**
- * Silent Android foreground-service companion for Engine A (YouTube WebView).
+ * Full-duration silent MP3 companion for Engine A (YouTube WebView).
  *
- * Keeps an Android media notification + lock-screen / headset controls alive via
- * react-native-track-player while the actual music plays inside the YouTube WebView.
- *
- * Key audio-focus rules:
- *  - autoHandleInterruptions is FALSE so WebView taking audio focus never pauses the companion.
- *  - The silent local WAV is added ONCE and looped at volume 0.
- *  - Track switches update metadata in-place (updateMetadataForTrack) without resetting ExoPlayer,
- *    so ExoPlayer never steals audio focus away from the YouTube WebView mid-song.
+ * Why full-duration silent MP3 instead of a short looping WAV:
+ *  - Android's MediaSession / ExoPlayer reads the real duration directly from the audio file,
+ *    so matching the song's duration makes the notification show the exact song length (e.g. 3:42)
+ *    with a working seek bar instead of a 4-second loop.
+ *  - It never hits a 4-second loop boundary that can re-trigger ExoPlayer audio focus and pause WebView.
+ *  - One valid MPEG-1 Layer III 32 kbps 48 kHz mono silent frame is exactly 96 bytes (24 ms,
+ *    128 Base64 chars with zero padding), so a 3:30 song is only ~840 KB and builds in ~2 ms.
  */
 
-const SILENT_FILENAME = 'vh-silent-companion-v1.wav';
-const SILENT_TRACK_ID = 'vh-silent-companion';
+// 96-byte MPEG-1 Layer III, 32 kbps, 48000 Hz, mono silent frame (0xFF 0xFB 0x14 0xC0 + 92x 0x00)
+const SILENT_FRAME_B64 = '//sUwAAA' + 'A'.repeat(120);
+const FRAME_SEC = 0.024; // 1152 samples / 48000 Hz
+const MIN_DUR_SEC = 10;
+const MAX_DUR_SEC = 1800; // cap at 30 min (~7.2 MB) so very long videos stay snappy
+const FALLBACK_DUR_SEC = 240;
 
-const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+let slot = 0;
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let out = '';
-  const len = bytes.length;
-  for (let i = 0; i < len; i += 3) {
-    const a = bytes[i];
-    const b = i + 1 < len ? bytes[i + 1] : 0;
-    const c = i + 2 < len ? bytes[i + 2] : 0;
-    const tri = (a << 16) | (b << 8) | c;
-    out +=
-      B64[(tri >> 18) & 63] +
-      B64[(tri >> 12) & 63] +
-      (i + 1 < len ? B64[(tri >> 6) & 63] : '=') +
-      (i + 2 < len ? B64[tri & 63] : '=');
+async function writeSilentMp3ForDuration(durationSec: number): Promise<string | null> {
+  try {
+    const dir = FileSystem.cacheDirectory || FileSystem.documentDirectory;
+    if (!dir) return null;
+    const clamped = Math.max(MIN_DUR_SEC, Math.min(MAX_DUR_SEC, Math.round(durationSec)));
+    const frames = Math.max(1, Math.ceil(clamped / FRAME_SEC));
+    // Alternate between two filenames so ExoPlayer never caches the previous song's duration for the same URI
+    slot = slot === 0 ? 1 : 0;
+    const uri = `${dir}vh-silent-${slot}.mp3`;
+    await FileSystem.writeAsStringAsync(uri, SILENT_FRAME_B64.repeat(frames), {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    return uri;
+  } catch {
+    return null;
   }
-  return out;
-}
-
-/** Build a valid 4-second 8 kHz 16-bit mono PCM WAV filled with digital silence (0x00). */
-function buildSilentWavBase64(): string {
-  const sampleRate = 8000;
-  const channels = 1;
-  const bitsPerSample = 16;
-  const seconds = 4;
-  const dataSize = sampleRate * channels * (bitsPerSample / 8) * seconds; // 64000 bytes
-  const buf = new Uint8Array(44 + dataSize);
-  const view = new DataView(buf.buffer);
-
-  const writeStr = (offset: number, s: string) => {
-    for (let i = 0; i < s.length; i++) buf[offset + i] = s.charCodeAt(i);
-  };
-
-  writeStr(0, 'RIFF');
-  view.setUint32(4, 36 + dataSize, true);
-  writeStr(8, 'WAVE');
-  writeStr(12, 'fmt ');
-  view.setUint32(16, 16, true); // PCM subchunk size
-  view.setUint16(20, 1, true); // AudioFormat = PCM
-  view.setUint16(22, channels, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * channels * (bitsPerSample / 8), true); // ByteRate
-  view.setUint16(32, channels * (bitsPerSample / 8), true); // BlockAlign
-  view.setUint16(34, bitsPerSample, true);
-  writeStr(36, 'data');
-  view.setUint32(40, dataSize, true);
-  // Remaining bytes default to 0x00 (pure 16-bit signed silence)
-
-  return bytesToBase64(buf);
-}
-
-let silentUriPromise: Promise<string | null> | null = null;
-
-async function ensureSilentWavUri(): Promise<string | null> {
-  if (silentUriPromise) return silentUriPromise;
-  silentUriPromise = (async () => {
-    try {
-      const dir = FileSystem.cacheDirectory || FileSystem.documentDirectory;
-      if (!dir) return null;
-      const uri = `${dir}${SILENT_FILENAME}`;
-      const info = await FileSystem.getInfoAsync(uri);
-      if (info.exists && (info.size ?? 0) >= 64044) return uri;
-      await FileSystem.writeAsStringAsync(uri, buildSilentWavBase64(), {
-        encoding: FileSystem.EncodingType.Base64,
-      });
-      return uri;
-    } catch {
-      silentUriPromise = null;
-      return null;
-    }
-  })();
-  return silentUriPromise;
 }
 
 let companionReady = false;
 let setupPromise: Promise<boolean> | null = null;
-let queuedSilent = false;
-let lastMetaKey = '';
+let loadedTrackId: string | null = null;
+let loadedDurationSec = 0;
+let loadedUsedFallback = false;
 let opChain: Promise<void> = Promise.resolve();
+let lastDriftCheckAt = 0;
 
 function serialize(fn: () => Promise<void>): Promise<void> {
   opChain = opChain.then(fn, fn).catch(() => {});
@@ -134,6 +85,7 @@ async function setupCompanion(): Promise<boolean> {
           Capability.Pause,
           Capability.SkipToNext,
           Capability.SkipToPrevious,
+          Capability.SeekTo,
         ],
         compactCapabilities: [
           Capability.SkipToPrevious,
@@ -146,6 +98,7 @@ async function setupCompanion(): Promise<boolean> {
           Capability.Pause,
           Capability.SkipToNext,
           Capability.SkipToPrevious,
+          Capability.SeekTo,
         ],
       });
       companionReady = true;
@@ -160,7 +113,7 @@ async function setupCompanion(): Promise<boolean> {
 }
 
 async function applyPlayingState(playing: boolean): Promise<void> {
-  if (!queuedSilent) return;
+  if (!loadedTrackId) return;
   try {
     const st = await TrackPlayer.getPlaybackState().catch(() => null);
     const isPlaying = st?.state === State.Playing;
@@ -174,55 +127,66 @@ async function applyPlayingState(playing: boolean): Promise<void> {
 }
 
 /**
- * Show or update the Android media notification with the current song's metadata
- * and keep the foreground service synced to the active playing state.
+ * Load or update the full-duration silent companion track so the Android media notification
+ * displays the song's real duration, artwork, title, artist, and live progress bar.
  */
-export function syncNotificationTrack(t: T, playing: boolean): Promise<void> {
+export function syncNotificationTrack(
+  t: T,
+  playing: boolean,
+  startSeconds = 0,
+  overrideDuration?: number
+): Promise<void> {
   return serialize(async () => {
     const ok = await setupCompanion();
     if (!ok) return;
 
-    const meta = {
-      title: t.title || 'Vibe Hai',
-      artist: t.artist || 'Vibe Hai',
-      artwork: t.thumb || undefined,
-      duration: t.duration && t.duration > 0 ? t.duration : undefined,
-    };
-    const metaKey = `${t.id}|${meta.title}|${meta.artist}|${meta.artwork || ''}`;
+    const rawDur = overrideDuration && overrideDuration > 0 ? overrideDuration : t.duration || 0;
+    const usedFallback = rawDur <= 0;
+    const targetDur = Math.max(
+      MIN_DUR_SEC,
+      Math.min(MAX_DUR_SEC, Math.round(usedFallback ? FALLBACK_DUR_SEC : rawDur))
+    );
 
-    if (!queuedSilent) {
-      const uri = await ensureSilentWavUri();
+    const sameTrack = loadedTrackId === t.id;
+    const needsDurationUpgrade =
+      sameTrack && loadedUsedFallback && !usedFallback && Math.abs(targetDur - loadedDurationSec) >= 3;
+
+    if (!sameTrack || needsDurationUpgrade) {
+      const uri = await writeSilentMp3ForDuration(targetDur);
       if (!uri) return;
+
+      const trackObj = {
+        id: `vh-silent-${t.id}`,
+        url: uri,
+        title: t.title || 'Vibe Hai',
+        artist: t.artist || 'Vibe Hai',
+        artwork: t.thumb || undefined,
+        duration: targetDur,
+      };
+
       try {
         const q = await TrackPlayer.getQueue().catch(() => []);
-        if (!q.length || q[0]?.id !== SILENT_TRACK_ID) {
-          if (q.length) await TrackPlayer.reset().catch(() => {});
-          await TrackPlayer.add({
-            id: SILENT_TRACK_ID,
-            url: uri,
-            ...meta,
-          });
-        } else {
-          await TrackPlayer.updateMetadataForTrack(0, meta);
+        let swapped = false;
+        if (q.length > 0 && typeof (TrackPlayer as any).load === 'function') {
+          try {
+            await (TrackPlayer as any).load(trackObj);
+            swapped = true;
+          } catch {}
         }
-        await TrackPlayer.setRepeatMode(RepeatMode.Track);
+        if (!swapped) {
+          await TrackPlayer.reset().catch(() => {});
+          await TrackPlayer.add(trackObj);
+        }
+        await TrackPlayer.setRepeatMode(RepeatMode.Off);
         await TrackPlayer.setVolume(0);
-        queuedSilent = true;
-        lastMetaKey = metaKey;
+        if (startSeconds > 0.5) {
+          await TrackPlayer.seekTo(Math.min(startSeconds, targetDur - 1)).catch(() => {});
+        }
+        loadedTrackId = t.id;
+        loadedDurationSec = targetDur;
+        loadedUsedFallback = usedFallback;
       } catch {
         return;
-      }
-    } else if (metaKey !== lastMetaKey) {
-      try {
-        await TrackPlayer.updateMetadataForTrack(0, meta);
-        if (typeof (TrackPlayer as any).updateNowPlayingMetadata === 'function') {
-          await (TrackPlayer as any).updateNowPlayingMetadata(meta).catch(() => {});
-        }
-        lastMetaKey = metaKey;
-      } catch {
-        // Fallback if the native queue was cleared externally by the OS
-        queuedSilent = false;
-        lastMetaKey = '';
       }
     }
 
@@ -230,19 +194,65 @@ export function syncNotificationTrack(t: T, playing: boolean): Promise<void> {
   });
 }
 
-/** Update only the Play/Pause icon & foreground state on the media notification. */
+/** Update only the Play/Pause state on the notification without reloading audio. */
 export function syncNotificationPlaying(playing: boolean): Promise<void> {
   return serialize(async () => {
-    if (!companionReady || !queuedSilent) return;
+    if (!companionReady || !loadedTrackId) return;
     await applyPlayingState(playing);
   });
 }
 
-/** Tear down the companion notification when playback is fully stopped. */
+/** Immediately jump the notification seek bar to match an explicit user seek. */
+export function syncNotificationPosition(seconds: number): Promise<void> {
+  return serialize(async () => {
+    if (!companionReady || !loadedTrackId) return;
+    const clamped = Math.max(0, loadedDurationSec > 1 ? Math.min(seconds, loadedDurationSec - 1) : seconds);
+    await TrackPlayer.seekTo(clamped).catch(() => {});
+  });
+}
+
+/**
+ * Periodically keep the notification progress bar aligned with YouTube's real playback time
+ * (e.g. after buffering) and upgrade fallback duration once YouTube reports the true length.
+ */
+export function syncNotificationProgress(
+  t: T | undefined,
+  cur: number,
+  dur: number,
+  playing: boolean,
+  onReloaded?: () => void
+): void {
+  if (!t || !companionReady || loadedTrackId !== t.id) return;
+
+  // If the song had no duration metadata before playback, rebuild once with YouTube's exact length
+  if (loadedUsedFallback && dur > 5 && Math.abs(Math.round(dur) - loadedDurationSec) >= 3) {
+    syncNotificationTrack(t, playing, cur, dur)
+      .then(() => onReloaded?.())
+      .catch(() => {});
+    return;
+  }
+
+  const now = Date.now();
+  if (now - lastDriftCheckAt < 5000) return;
+  lastDriftCheckAt = now;
+
+  TrackPlayer.getProgress()
+    .then((p) => {
+      if (loadedTrackId !== t.id) return;
+      if (Math.abs((p?.position || 0) - cur) >= 2.5) {
+        const clamped = Math.max(0, loadedDurationSec > 1 ? Math.min(cur, loadedDurationSec - 1) : cur);
+        TrackPlayer.seekTo(clamped).catch(() => {});
+      }
+    })
+    .catch(() => {});
+}
+
+/** Tear down the companion notification when playback is stopped completely. */
 export function clearNotification(): Promise<void> {
   return serialize(async () => {
-    queuedSilent = false;
-    lastMetaKey = '';
+    loadedTrackId = null;
+    loadedDurationSec = 0;
+    loadedUsedFallback = false;
     if (!companionReady) return;
     await TrackPlayer.reset().catch(() => {});
   });

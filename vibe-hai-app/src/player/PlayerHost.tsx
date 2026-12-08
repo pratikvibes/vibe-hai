@@ -6,6 +6,8 @@ import { EngineAHost, type EngineAHandle } from './engineA';
 import {
   clearNotification,
   syncNotificationPlaying,
+  syncNotificationPosition,
+  syncNotificationProgress,
   syncNotificationTrack,
 } from './mediaNotification';
 import {
@@ -56,11 +58,11 @@ export default function PlayerHost() {
   useEffect(() => {
     if (engineMode === 'iframe') {
       registerPlayerBridge({
-        loadAndPlay: async (t, start, autoplay = true) => {
-          // Sync notification BEFORE starting YouTube audio so ExoPlayer completes its
-          // one-time foreground-service setup first and never steals WebView audio focus.
+        loadAndPlay: async (t, start = 0, autoplay = true) => {
+          // Load full-duration silent companion BEFORE starting YouTube audio so ExoPlayer
+          // finishes starting first and WebView always holds audio focus afterward.
           if (autoplay) {
-            await syncNotificationTrack(t, true).catch(() => {});
+            await syncNotificationTrack(t, true, start).catch(() => {});
           }
           await engineARef.current?.loadAndPlay(t, start, autoplay);
         },
@@ -68,7 +70,7 @@ export default function PlayerHost() {
           const st = usePlayerStore.getState();
           const curTrack = st.queue[st.idx];
           if (curTrack) {
-            await syncNotificationTrack(curTrack, true).catch(() => {});
+            await syncNotificationTrack(curTrack, true, st.cur, st.dur || curTrack.duration).catch(() => {});
           }
           await engineARef.current?.play();
           engineARef.current?.nudgeResume();
@@ -77,7 +79,10 @@ export default function PlayerHost() {
           await engineARef.current?.pause();
           await syncNotificationPlaying(false).catch(() => {});
         },
-        seekTo: async (s) => engineARef.current?.seekTo(s),
+        seekTo: async (s) => {
+          await engineARef.current?.seekTo(s);
+          syncNotificationPosition(s).catch(() => {});
+        },
         setVolume: async (v) => engineARef.current?.setVolume(v),
         stop: async () => {
           await engineARef.current?.stop();
@@ -122,13 +127,19 @@ export default function PlayerHost() {
         const st = usePlayerStore.getState();
         const curTrack = st.queue[st.idx];
         if (v && curTrack) {
-          syncNotificationTrack(curTrack, true).catch(() => {});
+          syncNotificationTrack(curTrack, true, st.cur, st.dur || curTrack.duration).catch(() => {});
         } else {
           syncNotificationPlaying(false).catch(() => {});
         }
       }}
       onBuffering={setBuffering}
-      onProgress={(c, d) => setProgress(c, d)}
+      onProgress={(c, d) => {
+        setProgress(c, d);
+        const st = usePlayerStore.getState();
+        syncNotificationProgress(st.queue[st.idx], c, d, st.playing, () => {
+          engineARef.current?.nudgeResume();
+        });
+      }}
       onEnded={() => next(true).catch(() => {})}
       onError={(msg) => {
         setStreamError(msg);
