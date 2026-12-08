@@ -18,7 +18,7 @@ import { fmtJoined } from '@/api/types';
 import { getApiBase, getAppVersion, setApiBase } from '@/api/client';
 import { openBatterySettings } from '@/native/backgroundPrompt';
 import { useAppStore } from '@/state/appStore';
-import { usePlayerStore, type EngineMode } from '@/state/playerStore';
+import { usePlayerStore } from '@/state/playerStore';
 import { C, FONT, R, u } from '@/theme/tokens';
 
 export default function SettingsScreen() {
@@ -31,8 +31,6 @@ export default function SettingsScreen() {
 
   const autoplay = usePlayerStore((s) => s.autoplay);
   const setAutoplay = usePlayerStore((s) => s.setAutoplay);
-  const engineMode = usePlayerStore((s) => s.engineMode);
-  const setEngineMode = usePlayerStore((s) => s.setEngineMode);
 
   const [name, setName] = useState(user?.display_name || '');
   const [uname, setUname] = useState(user?.username || '');
@@ -121,12 +119,6 @@ export default function SettingsScreen() {
     say('Listening history cleared');
   };
 
-  const switchEngine = (m: EngineMode) => {
-    if (m === engineMode) return;
-    setEngineMode(m);
-    say(m === 'stream' ? 'Using native audio stream engine' : 'Using YouTube WebView engine');
-  };
-
   return (
     <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
       <Text style={styles.h1}>Settings</Text>
@@ -210,31 +202,6 @@ export default function SettingsScreen() {
             <Text style={styles.rowSub}>Stops the spinning record and most animations. Also turns off tap vibration.</Text>
           </View>
           <Switch value={reduceMotion} onValueChange={setReduceMotion} trackColor={{ true: C.accent, false: C.bg4 }} />
-        </View>
-
-        <View style={styles.field}>
-          <Text style={styles.rowB}>Audio playback engine</Text>
-          <Text style={styles.rowSub}>
-            Native stream plays locked-screen background audio smoothly. Switch to WebView if a stream fails.
-          </Text>
-          <View style={styles.seg}>
-            <Pressable
-              style={[styles.segBtn, engineMode === 'stream' && styles.segOn]}
-              onPress={() => switchEngine('stream')}
-            >
-              <Text style={[styles.segTxt, engineMode === 'stream' && styles.segTxtOn]}>
-                Native Stream (Recommended)
-              </Text>
-            </Pressable>
-            <Pressable
-              style={[styles.segBtn, engineMode === 'iframe' && styles.segOn]}
-              onPress={() => switchEngine('iframe')}
-            >
-              <Text style={[styles.segTxt, engineMode === 'iframe' && styles.segTxtOn]}>
-                YouTube WebView
-              </Text>
-            </Pressable>
-          </View>
         </View>
 
         <View style={styles.setRow}>
