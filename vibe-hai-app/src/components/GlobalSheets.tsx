@@ -12,11 +12,11 @@ import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from './Icon';
 import { PlaylistCover } from './Cover';
-import { MAX_LIST, countOf } from '@/api/types';
+import { MAX_LIST } from '@/api/types';
 import { endpoints } from '@/api/endpoints';
 import { getMergedLists, useAppStore } from '@/state/appStore';
 import { usePlayerStore } from '@/state/playerStore';
-import { formatSourceName, useDownloadsStore, type DlQuality } from '@/state/downloadsStore';
+import { formatSourceName, useDownloadsStore } from '@/state/downloadsStore';
 import { SkelBox } from './Skeletons';
 import { C, FONT, R, u } from '@/theme/tokens';
 
@@ -54,10 +54,6 @@ export function GlobalSheets() {
   const openPlaylist = useAppStore((s) => s.openPlaylist);
   const loadLists = useAppStore((s) => s.loadLists);
 
-  const dlConfirm = useAppStore((s) => s.downloadConfirmFor);
-  const setDlConfirm = useAppStore((s) => s.setDownloadConfirmFor);
-  const plDl = useAppStore((s) => s.playlistDownloadFor);
-  const setPlDl = useAppStore((s) => s.setPlaylistDownloadFor);
   const downloadsOpen = useAppStore((s) => s.downloadsOpen);
   const setDownloadsOpen = useAppStore((s) => s.setDownloadsOpen);
 
@@ -72,10 +68,7 @@ export function GlobalSheets() {
   const removeQ = usePlayerStore((s) => s.removeQ);
 
   const tasks = useDownloadsStore((s) => s.tasks);
-  const quality = useDownloadsStore((s) => s.quality);
-  const setQuality = useDownloadsStore((s) => s.setQuality);
   const enqueueSong = useDownloadsStore((s) => s.enqueueSong);
-  const enqueuePlaylist = useDownloadsStore((s) => s.enqueuePlaylist);
   const pauseTask = useDownloadsStore((s) => s.pauseTask);
   const resumeTask = useDownloadsStore((s) => s.resumeTask);
   const retryTask = useDownloadsStore((s) => s.retryTask);
@@ -128,7 +121,11 @@ export function GlobalSheets() {
               <MenuBtn
                 icon="mp3"
                 label="Download MP3"
-                onPress={() => { setDlConfirm(songMenu.t); setSongMenu(null); }}
+                onPress={() => {
+                  enqueueSong(songMenu.t);
+                  setSongMenu(null);
+                  setDownloadsOpen(true);
+                }}
               />
               {songMenu.ctx === 'queue' && (
                 <>
@@ -199,85 +196,6 @@ export function GlobalSheets() {
         </View>
       </SheetBackdrop>
 
-      {/* Single song MP3 download confirmation */}
-      <SheetBackdrop visible={!!dlConfirm} onClose={() => setDlConfirm(null)}>
-        {dlConfirm && (
-          <>
-            <View style={styles.songHead}>
-              <Image source={{ uri: dlConfirm.thumb }} style={styles.songImg} contentFit="cover" />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={styles.songTitle} numberOfLines={1}>{dlConfirm.title}</Text>
-                <Text style={styles.songSub} numberOfLines={1}>{dlConfirm.artist}</Text>
-              </View>
-            </View>
-            <Text style={styles.sheetSub}>Quality · saved to Downloads/Vibe Hai</Text>
-            <View style={styles.qRow}>
-              {(['128', '192', '320'] as DlQuality[]).map((q) => (
-                <Pressable
-                  key={q}
-                  style={[styles.qChip, quality === q && styles.qChipOn]}
-                  onPress={() => setQuality(q)}
-                >
-                  <Text style={[styles.qText, quality === q && styles.qTextOn]}>{q} kbps</Text>
-                </Pressable>
-              ))}
-            </View>
-            <View style={styles.actions}>
-              <Pressable style={styles.btn} onPress={() => setDlConfirm(null)}>
-                <Text style={styles.btnText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.btn, styles.btnSolid]}
-                onPress={() => {
-                  enqueueSong(dlConfirm, quality);
-                  setDlConfirm(null);
-                  setDownloadsOpen(true);
-                }}
-              >
-                <Text style={styles.btnSolidText}>Download MP3</Text>
-              </Pressable>
-            </View>
-          </>
-        )}
-      </SheetBackdrop>
-
-      {/* Playlist MP3 download confirmation */}
-      <SheetBackdrop visible={!!plDl} onClose={() => setPlDl(null)}>
-        {plDl && (
-          <>
-            <Text style={styles.sheetTitle}>Download {plDl.name}</Text>
-            <Text style={styles.sheetSub}>
-              {countOf(plDl.tracks.length)} · each MP3 is saved directly to Downloads/Vibe Hai
-            </Text>
-            <View style={styles.qRow}>
-              {(['128', '192', '320'] as DlQuality[]).map((q) => (
-                <Pressable
-                  key={q}
-                  style={[styles.qChip, quality === q && styles.qChipOn]}
-                  onPress={() => setQuality(q)}
-                >
-                  <Text style={[styles.qText, quality === q && styles.qTextOn]}>{q} kbps</Text>
-                </Pressable>
-              ))}
-            </View>
-            <View style={styles.actions}>
-              <Pressable style={styles.btn} onPress={() => setPlDl(null)}>
-                <Text style={styles.btnText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.btn, styles.btnSolid]}
-                onPress={() => {
-                  enqueuePlaylist(plDl.name, plDl.tracks, quality);
-                  setPlDl(null);
-                }}
-              >
-                <Text style={styles.btnSolidText}>Download all</Text>
-              </Pressable>
-            </View>
-          </>
-        )}
-      </SheetBackdrop>
-
       {/* Downloads manager sheet */}
       <SheetBackdrop visible={downloadsOpen} onClose={() => setDownloadsOpen(false)}>
         <View style={styles.rowBetween}>
@@ -288,19 +206,19 @@ export function GlobalSheets() {
             </Pressable>
           )}
         </View>
-        <ScrollView style={{ maxHeight: u(360) }}>
+        <ScrollView style={{ maxHeight: u(380) }}>
           {!tasks.length ? (
             <Text style={styles.muteText}>No downloads yet. Tap the MP3 icon on any song.</Text>
           ) : (
             tasks.map((t) => (
               <View key={t.id} style={styles.dlRow}>
                 <Image source={{ uri: t.track.thumb }} style={styles.songImg} contentFit="cover" />
-                <View style={{ flex: 1, minWidth: 0, gap: u(3) }}>
+                <View style={{ flex: 1, minWidth: 0, gap: u(4) }}>
                   <Text style={styles.songTitle} numberOfLines={1}>{t.track.title}</Text>
                   <Text style={[styles.songSub, t.status === 'error' && { color: C.danger }]} numberOfLines={2}>
                     {t.status === 'queued' && 'Queued...'}
-                    {t.status === 'fetching' && `Downloading · ${t.progress}%`}
-                    {t.status === 'saving' && 'Saving to Downloads/Vibe Hai...'}
+                    {t.status === 'fetching' && (t.stageText || `Downloading · ${t.progress}%`)}
+                    {t.status === 'saving' && (t.stageText || 'Saving to Downloads/Vibe Hai...')}
                     {t.status === 'paused' && `Paused · ${t.progress}%`}
                     {t.status === 'done' &&
                       (t.matchedSource
@@ -308,6 +226,36 @@ export function GlobalSheets() {
                         : `Saved · ${t.savedPath || 'Downloads/Vibe Hai'}`)}
                     {t.status === 'error' && (t.error || 'Download failed')}
                   </Text>
+                  {!!t.attempts?.length && (
+                    <View style={styles.traceWrap}>
+                      {t.attempts.map((st, idx) => (
+                        <View
+                          key={`${st.service}-${idx}`}
+                          style={[
+                            styles.traceChip,
+                            st.status === 'failed' && styles.traceFailed,
+                            st.status === 'trying' && styles.traceTrying,
+                            st.status === 'worked' && styles.traceWorked,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.traceTxt,
+                              st.status === 'failed' && { color: C.danger },
+                              st.status === 'trying' && { color: C.accent },
+                              st.status === 'worked' && { color: C.ok },
+                            ]}
+                          >
+                            {st.status === 'worked'
+                              ? `✓ ${st.service} worked`
+                              : st.status === 'failed'
+                              ? `✕ ${st.service} failed`
+                              : `• ${st.service} trying...`}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
                   {t.status === 'error' && (
                     <View style={styles.dlErrAct}>
                       <Pressable style={styles.miniBtn} onPress={() => retryTask(t.id, false)}>
@@ -316,7 +264,7 @@ export function GlobalSheets() {
                     </View>
                   )}
                 </View>
-                {t.status === 'fetching' && (
+                {t.status === 'fetching' && t.resumable && (
                   <Pressable onPress={() => pauseTask(t.id)} hitSlop={8}>
                     <Icon n="pause" size={u(18)} color={C.text2} />
                   </Pressable>
@@ -601,11 +549,42 @@ const styles = StyleSheet.create({
   },
   dlRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: u(10),
     paddingVertical: u(10),
     borderBottomWidth: 1,
     borderBottomColor: C.line,
+  },
+  traceWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: u(5),
+    marginTop: u(2),
+  },
+  traceChip: {
+    paddingHorizontal: u(7),
+    paddingVertical: u(2),
+    borderRadius: u(5),
+    borderWidth: 1,
+    borderColor: C.line,
+    backgroundColor: C.bg3,
+  },
+  traceFailed: {
+    borderColor: 'rgba(255, 107, 107, 0.35)',
+    backgroundColor: 'rgba(255, 107, 107, 0.1)',
+  },
+  traceTrying: {
+    borderColor: 'rgba(244, 86, 106, 0.4)',
+    backgroundColor: 'rgba(244, 86, 106, 0.12)',
+  },
+  traceWorked: {
+    borderColor: 'rgba(47, 194, 168, 0.4)',
+    backgroundColor: 'rgba(47, 194, 168, 0.12)',
+  },
+  traceTxt: {
+    color: C.text2,
+    fontFamily: FONT.semi,
+    fontSize: u(11),
   },
   dlErrAct: {
     flexDirection: 'row',

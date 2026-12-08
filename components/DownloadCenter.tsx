@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import {
-  BITRATES,
   buildZipBlob,
   estimateBytes,
   fetchTrackMp3Blob,
@@ -12,8 +11,9 @@ import {
   safeFileName,
   triggerBrowserSave,
   type Bitrate,
+  type DlAttemptStep,
 } from '@/lib/mp3';
-import { api, fmt, type T } from '@/lib/types';
+import { api, type T } from '@/lib/types';
 
 export type DlStatus = 'queued' | 'resolving' | 'fetching' | 'encoding' | 'saving' | 'done' | 'error' | 'canceled';
 
@@ -28,6 +28,8 @@ export interface DlTask {
   errorCode?: string;
   matchedSource?: string;
   matchedTitle?: string;
+  attempts?: DlAttemptStep[];
+  activeStage?: string;
 }
 
 export interface DlBatch {
@@ -98,10 +100,8 @@ export function useDownloadManager(say: (msg: string) => void) {
   }, []);
 
   const startSongDownload = useCallback(
-    async (track: T, kbps: Bitrate = bitrate, tags: boolean = embedTags, fallback = false) => {
+    async (track: T, kbps: Bitrate = 192, tags: boolean = true) => {
       setSongPrompt(null);
-      setBitrate(kbps);
-      setEmbedTags(tags);
 
       const existing = tasksRef.current.find(
         (t) =>
@@ -119,18 +119,22 @@ export function useDownloadManager(say: (msg: string) => void) {
       aborts.current.set(key, ctl);
 
       setTasks((prev) => [
-        { key, track, bitrate: kbps, embedTags: tags, status: 'resolving', progress: 4 },
+        { key, track, bitrate: kbps, embedTags: tags, status: 'resolving', progress: 4, attempts: [] },
         ...prev.slice(0, 29),
       ]);
+      setDrawerOpen(true);
 
       try {
-        const { blob, filename, matchedSource, matchedTitle } = await fetchTrackMp3Blob(
+        const { blob, filename, matchedSource, matchedTitle, attempts } = await fetchTrackMp3Blob(
           track,
           kbps,
           tags,
           (pct, stage) => updateTask(key, { status: stage, progress: pct }),
           ctl.signal,
-          { fallback: false },
+          {
+            fallback: false,
+            onTrace: (steps, activeStage) => updateTask(key, { attempts: steps, activeStage }),
+          },
         );
         const savedPath = await triggerBrowserSave(blob, filename, (pct) =>
           updateTask(key, { status: 'saving', progress: pct }),
@@ -138,15 +142,18 @@ export function useDownloadManager(say: (msg: string) => void) {
         updateTask(key, {
           status: 'done',
           progress: 100,
+          activeStage: undefined,
+          ...(attempts ? { attempts } : {}),
           ...(matchedSource ? { matchedSource, matchedTitle } : {}),
         });
-        say(savedPath ? `Saved ${track.title} to Downloads/Vibe Hai` : `Saved ${track.title} (${kbps}k MP3)`);
+        say(savedPath ? `Saved ${track.title} to Downloads/Vibe Hai` : `Saved ${track.title} (MP3)`);
       } catch (e: any) {
         if (e?.name === 'AbortError') {
-          updateTask(key, { status: 'canceled' });
+          updateTask(key, { status: 'canceled', activeStage: undefined });
         } else {
           updateTask(key, {
             status: 'error',
+            activeStage: undefined,
             error: e?.message || 'Download failed',
             errorCode: e?.code,
           });
@@ -156,7 +163,7 @@ export function useDownloadManager(say: (msg: string) => void) {
         aborts.current.delete(key);
       }
     },
-    [bitrate, embedTags, say, setBitrate, setEmbedTags, updateTask],
+    [say, updateTask],
   );
 
   const runPlaylistTracks = useCallback(
@@ -189,24 +196,27 @@ export function useDownloadManager(say: (msg: string) => void) {
 
         setTasks((prev) => {
           const rest = prev.filter((x) => !(x.track.id === tr.id && x.key.startsWith(`batch:${batchId}:`)));
-          return [{ key, track: tr, bitrate: kbps, embedTags: tags, status: 'resolving' as const, progress: 4 }, ...rest].slice(
+          return [{ key, track: tr, bitrate: kbps, embedTags: tags, status: 'resolving' as const, progress: 4, attempts: [] }, ...rest].slice(
             0,
             60,
           );
         });
 
         try {
-          const { blob, filename, matchedSource, matchedTitle } = await fetchTrackMp3Blob(
+          const { blob, filename, matchedSource, matchedTitle, attempts } = await fetchTrackMp3Blob(
             tr,
             kbps,
             tags,
             (pct, stage) => updateTask(key, { status: stage, progress: pct }),
             ctl.signal,
-            { fallback: false },
+            {
+              fallback: false,
+              onTrace: (steps, activeStage) => updateTask(key, { attempts: steps, activeStage }),
+            },
           );
 
           if (batchCtrl.current.canceled) {
-            updateTask(key, { status: 'canceled' });
+            updateTask(key, { status: 'canceled', activeStage: undefined });
             break;
           }
 
@@ -222,6 +232,8 @@ export function useDownloadManager(say: (msg: string) => void) {
           updateTask(key, {
             status: 'done',
             progress: 100,
+            activeStage: undefined,
+            ...(attempts ? { attempts } : {}),
             ...(matchedSource ? { matchedSource, matchedTitle } : {}),
           });
         } catch (e: any) {
@@ -362,9 +374,12 @@ export function useDownloadManager(say: (msg: string) => void) {
     setBatch((b) => (b && (b.status === 'running' || b.status === 'paused' || b.status === 'zipping') ? b : null));
   }, []);
 
-  const openDownload = useCallback((track: T) => {
-    setSongPrompt(track);
-  }, []);
+  const openDownload = useCallback(
+    (track: T) => {
+      startSongDownload(track, 192, true);
+    },
+    [startSongDownload],
+  );
 
   const openPlaylistDownload = useCallback(
     (name: string, tracks: T[]) => {
@@ -492,21 +507,12 @@ export function DlIconBtn({
 /** Snaptube-style MP3 quality bottom sheet + Playlist ZIP/Direct permission modal + Floating Download Drawer. */
 export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadManager> }) {
   const {
-    songPrompt,
-    setSongPrompt,
     listPrompt,
     setListPrompt,
     tasks,
     batch,
     drawerOpen,
     setDrawerOpen,
-    workerConfigured,
-    scrapersEnabled,
-    bitrate,
-    setBitrate,
-    embedTags,
-    setEmbedTags,
-    startSongDownload,
     startPlaylistDownload,
     pauseBatch,
     resumeBatch,
@@ -517,25 +523,17 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
   } = mgr;
 
   const [plMode, setPlMode] = useState<'zip' | 'direct'>('zip');
-  const [plKbps, setPlKbps] = useState<Bitrate>(bitrate);
-  const [plTags, setPlTags] = useState(embedTags);
   const [permOk, setPermOk] = useState(true);
-
-  useEffect(() => {
-    setPlKbps(bitrate);
-    setPlTags(embedTags);
-  }, [bitrate, embedTags, listPrompt]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (songPrompt) setSongPrompt(null);
-      else if (listPrompt) setListPrompt(null);
+      if (listPrompt) setListPrompt(null);
       else if (drawerOpen) setDrawerOpen(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [songPrompt, listPrompt, drawerOpen, setSongPrompt, setListPrompt, setDrawerOpen]);
+  }, [listPrompt, drawerOpen, setListPrompt, setDrawerOpen]);
 
   if (typeof document === 'undefined') return null;
 
@@ -553,90 +551,10 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
   const totalPlaylistSecs = listPrompt
     ? listPrompt.tracks.reduce((sum, t) => sum + (t.duration > 0 ? t.duration : 210), 0)
     : 0;
-  const totalPlaylistEst = formatBytes(estimateBytes(totalPlaylistSecs, plKbps));
+  const totalPlaylistEst = formatBytes(estimateBytes(totalPlaylistSecs, 192));
 
   return createPortal(
     <>
-      {/* 1. Snaptube-Style Single Song MP3 Sheet */}
-      {songPrompt && (
-        <div className="dl-scrim" onMouseDown={() => setSongPrompt(null)} role="presentation">
-          <section
-            className="dl-sheet snaptube"
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Download ${songPrompt.title} as MP3`}
-            onMouseDown={(e) => e.stopPropagation()}
-          >
-            <div className="dl-grab" aria-hidden="true" />
-            <header className="dl-head">
-              <img src={songPrompt.thumb} alt="" width={56} height={56} />
-              <div className="dl-song-meta">
-                <span className="dl-kicker">MP3 Audio Only</span>
-                <h3>{songPrompt.title}</h3>
-                <p>
-                  {songPrompt.artist || 'Unknown artist'}
-                  {songPrompt.duration ? ` · ${fmt(songPrompt.duration)}` : ''}
-                </p>
-              </div>
-              <button type="button" className="ib" onClick={() => setSongPrompt(null)} aria-label="Close">
-                <Icon n="x" size={18} />
-              </button>
-            </header>
-
-            <div className="dl-opts" role="list">
-              {BITRATES.map((opt, idx) => {
-                const sizeText = formatBytes(estimateBytes(songPrompt.duration, opt.kbps));
-                return (
-                  <button
-                    key={opt.kbps}
-                    type="button"
-                    className={'dl-opt' + (bitrate === opt.kbps ? ' on' : '')}
-                    style={{ ['--i' as any]: idx }}
-                    onClick={() => startSongDownload(songPrompt, opt.kbps, embedTags)}
-                  >
-                    <span className="dl-opt-ic">
-                      <Icon n="mp3" size={20} />
-                    </span>
-                    <span className="dl-opt-info">
-                      <b>
-                        {opt.label}
-                        {opt.tag && <em className="dl-rec"> · {opt.tag}</em>}
-                      </b>
-                      <span>{opt.desc}</span>
-                    </span>
-                    <span className="dl-opt-sz">~{sizeText}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="dl-toggle-row">
-              <div>
-                <b>Embed cover art &amp; song tags</b>
-                <span>Adds title, artist, and thumbnail to the MP3</span>
-              </div>
-              <button
-                type="button"
-                className={'switch' + (embedTags ? ' on' : '')}
-                role="switch"
-                aria-checked={embedTags}
-                aria-label="Embed cover art and song tags"
-                onClick={() => setEmbedTags(!embedTags)}
-              >
-                <i />
-              </button>
-            </div>
-
-            <p className="dl-footnote">
-              {workerConfigured
-                ? 'Fast multi-source MP3 download active (with Render worker backup).'
-                : scrapersEnabled
-                  ? 'Fast multi-source MP3 download active — playback continues uninterrupted.'
-                  : 'Built-in browser MP3 encoder active — playback continues uninterrupted.'}
-            </p>
-          </section>
-        </div>
-      )}
 
       {/* 2. Playlist Permission & ZIP vs Direct Dialog */}
       {listPrompt && (
@@ -693,22 +611,6 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
               </button>
             </div>
 
-            <div className="dl-qpick">
-              <span>MP3 Quality</span>
-              <div className="dl-qbtns">
-                {BITRATES.map((b) => (
-                  <button
-                    key={b.kbps}
-                    type="button"
-                    className={'chip' + (plKbps === b.kbps ? ' on' : '')}
-                    onClick={() => setPlKbps(b.kbps)}
-                  >
-                    {b.kbps}k
-                  </button>
-                ))}
-              </div>
-            </div>
-
             <label className="dl-perm">
               <input type="checkbox" checked={permOk} onChange={(e) => setPermOk(e.target.checked)} />
               <span>
@@ -726,7 +628,7 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
                 type="button"
                 className="btn solid"
                 disabled={!permOk}
-                onClick={() => startPlaylistDownload(listPrompt.name, listPrompt.tracks, plMode, plKbps, plTags)}
+                onClick={() => startPlaylistDownload(listPrompt.name, listPrompt.tracks, plMode, 192, true)}
               >
                 <Icon n={plMode === 'zip' ? 'zip' : 'mp3'} size={18} />
                 {plMode === 'zip' ? 'Allow & Download ZIP' : 'Allow & Download MP3s'}
@@ -757,7 +659,9 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
                 ? `Zipping ${batch.name} (${batch.zipProgress}%)`
                 : `${batch.status === 'paused' ? 'Paused' : 'Downloading'} ${batch.done}/${batch.total}`
               : activeTasks.length
-              ? `Downloading ${activeTasks[0].track.title} (${activeTasks[0].progress}%)`
+              ? activeTasks[0].activeStage && activeTasks[0].status === 'resolving'
+                ? `${activeTasks[0].activeStage}`
+                : `Downloading ${activeTasks[0].track.title} (${activeTasks[0].progress}%)`
               : `${tasks.filter((t) => t.status === 'done').length} MP3 ready`}
           </span>
           <Icon n="up" size={16} />
@@ -854,13 +758,12 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
                     <div className={'dl-item-info' + (t.status === 'error' ? ' err-wrap' : '')}>
                       <b>{t.track.title}</b>
                       <span>
-                        {t.bitrate}k MP3 ·{' '}
                         {t.status === 'resolving'
-                          ? `Finding audio ${t.progress}%`
+                          ? t.activeStage || `Finding audio ${t.progress}%`
                           : t.status === 'fetching'
                           ? `Downloading ${t.progress}%`
                           : t.status === 'encoding'
-                          ? `Converting to MP3 ${t.progress}%`
+                          ? `Adding cover & tags ${t.progress}%`
                           : t.status === 'saving'
                           ? `Saving to device ${t.progress}%`
                           : t.status === 'done'
@@ -871,6 +774,21 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
                           ? 'Canceled'
                           : t.error || 'Failed'}
                       </span>
+                      {t.attempts && t.attempts.length > 0 && (
+                        <div className="dl-trace" aria-label="Download source attempts">
+                          {t.attempts.map((st) => (
+                            <span
+                              key={st.service}
+                              className={`dl-step ${st.status}`}
+                              title={st.detail || ''}
+                            >
+                              {st.status === 'worked' ? '✓' : st.status === 'failed' ? '✕' : '•'}{' '}
+                              {st.service}{' '}
+                              {st.status === 'worked' ? 'worked' : st.status === 'failed' ? 'failed' : 'trying...'}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       {busy && (
                         <div className="meter thin">
                           <i style={{ width: `${t.progress}%` }} />

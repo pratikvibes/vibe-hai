@@ -5,6 +5,12 @@ import type { T } from './types';
 
 export type Bitrate = 128 | 192 | 320;
 
+export interface DlAttemptStep {
+  service: string;
+  status: 'trying' | 'failed' | 'worked';
+  detail?: string;
+}
+
 export const BITRATES: { kbps: Bitrate; label: string; desc: string; tag?: string }[] = [
   { kbps: 128, label: '128 kbps', desc: 'Standard MP3 · Smaller size' },
   { kbps: 192, label: '192 kbps', desc: 'High quality MP3 · Balanced', tag: 'Recommended' },
@@ -210,13 +216,46 @@ function attachId3Tags(mp3Buffer: ArrayBuffer, track: T, coverBytes: ArrayBuffer
   }
 }
 
+function upsertStep(list: DlAttemptStep[], step: DlAttemptStep): DlAttemptStep[] {
+  const key = step.service.toLowerCase();
+  const idx = list.findIndex((s) => s.service.toLowerCase() === key);
+  if (idx >= 0) {
+    const next = list.slice();
+    next[idx] = { ...next[idx], ...step };
+    return next;
+  }
+  return [...list, step];
+}
+
+function mergeRawAttempts(list: DlAttemptStep[], raw: any): DlAttemptStep[] {
+  if (!Array.isArray(raw)) return list;
+  let out = list;
+  for (const a of raw) {
+    if (!a?.service) continue;
+    const st: DlAttemptStep['status'] =
+      a.status === 'success' || a.status === 'worked' ? 'worked' : 'failed';
+    out = upsertStep(out, {
+      service: String(a.service),
+      status: st,
+      detail: a.detail ? String(a.detail) : undefined,
+    });
+  }
+  return out;
+}
+
 async function requestSignedTicket(
   track: T,
   bitrate: Bitrate,
   embedTags: boolean,
   fallback: boolean,
   signal: AbortSignal,
-): Promise<{ url: string; fallbackUrl?: string | null; provider?: string }> {
+): Promise<{
+  url: string;
+  prepareUrl?: string | null;
+  primaryBase?: string | null;
+  fallbackUrl?: string | null;
+  provider?: string;
+}> {
   const res = await fetch('/api/download/ticket', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -247,9 +286,114 @@ async function requestSignedTicket(
   }
   return {
     url: data.url,
+    prepareUrl: data.prepareUrl || null,
+    primaryBase: data.primaryBase || null,
     fallbackUrl: data.fallbackUrl || null,
     provider: data.provider,
   };
+}
+
+async function preparePrimaryViaSse(
+  prepareUrl: string,
+  primaryBase: string,
+  getSteps: () => DlAttemptStep[],
+  setSteps: (next: DlAttemptStep[], label?: string) => void,
+  onProgress: (pct: number, stage: 'resolving' | 'fetching' | 'encoding') => void,
+  signal: AbortSignal,
+): Promise<{ fileUrl: string | null; sourceService?: string; error?: string }> {
+  const res = await fetch(prepareUrl, {
+    headers: { Accept: 'text/event-stream' },
+    signal,
+  });
+  if (!res.ok || !res.body) {
+    return { fileUrl: null, error: `Primary API returned ${res.status}` };
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  let fileUrl: string | null = null;
+  let sourceService = '';
+  let failMsg = '';
+  let tries = 0;
+
+  const handleFrame = (rawFrame: string) => {
+    let evName = '';
+    const dataLines: string[] = [];
+    for (const line of rawFrame.split(/\r?\n/)) {
+      if (line.startsWith('event:')) evName = line.slice(6).trim();
+      else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+    }
+    if (!dataLines.length) return;
+    let payload: any = null;
+    try {
+      payload = JSON.parse(dataLines.join('\n'));
+    } catch {
+      return;
+    }
+
+    if (evName === 'trying') {
+      tries += 1;
+      const svc = String(payload?.service || 'Source');
+      const msg = payload?.message ? String(payload.message) : `Trying ${svc}...`;
+      setSteps(upsertStep(getSteps(), { service: svc, status: 'trying', detail: msg }), `Trying ${svc}...`);
+      onProgress(Math.min(19, 5 + tries * 2), 'resolving');
+    } else if (evName === 'attempt') {
+      const svc = String(payload?.service || 'Source');
+      const ok = payload?.status === 'success';
+      setSteps(
+        upsertStep(getSteps(), {
+          service: svc,
+          status: ok ? 'worked' : 'failed',
+          detail: payload?.detail ? String(payload.detail) : undefined,
+        }),
+        ok ? `${svc} worked` : `${svc} failed`,
+      );
+    } else if (evName === 'packaging') {
+      const svc = String(payload?.service || 'Source');
+      setSteps(
+        upsertStep(getSteps(), {
+          service: svc,
+          status: 'worked',
+          detail: 'Encoding MP3...',
+        }),
+        `Encoding from ${svc}...`,
+      );
+      onProgress(22, 'resolving');
+    } else if (evName === 'ready') {
+      let next = mergeRawAttempts(getSteps(), payload?.attempts);
+      sourceService = String(payload?.sourceService || '');
+      if (sourceService) {
+        next = upsertStep(next, { service: sourceService, status: 'worked' });
+      }
+      setSteps(next, sourceService ? `${sourceService} worked` : 'Ready');
+      if (payload?.downloadUrl) {
+        fileUrl = new URL(String(payload.downloadUrl), `${primaryBase.replace(/\/+$/, '')}/`).toString();
+      }
+      onProgress(24, 'resolving');
+    } else if (evName === 'failed') {
+      let next = mergeRawAttempts(getSteps(), payload?.attempts);
+      next = next.map((s) => (s.status === 'trying' ? { ...s, status: 'failed' } : s));
+      failMsg = String(payload?.error || 'Primary sources failed');
+      setSteps(next, 'Primary sources failed');
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let idx = buf.indexOf('\n\n');
+    while (idx !== -1) {
+      const frame = buf.slice(0, idx);
+      buf = buf.slice(idx + 2);
+      handleFrame(frame);
+      idx = buf.indexOf('\n\n');
+    }
+  }
+  if (buf.trim()) handleFrame(buf);
+
+  return { fileUrl, sourceService: sourceService || undefined, error: failMsg || undefined };
 }
 
 const TRANSIENT_CODES = new Set(['busy', 'rate_limited', 'timeout']);
@@ -260,58 +404,100 @@ export async function fetchTrackMp3Blob(
   embedTags: boolean,
   onProgress: (pct: number, stage: 'resolving' | 'fetching' | 'encoding') => void,
   signal: AbortSignal,
-  options?: { fallback?: boolean },
+  options?: {
+    fallback?: boolean;
+    onTrace?: (steps: DlAttemptStep[], activeStage?: string) => void;
+  },
 ): Promise<{
   blob: Blob;
   filename: string;
   mode: 'worker' | 'fallback';
   matchedSource?: string;
   matchedTitle?: string;
+  attempts?: DlAttemptStep[];
 }> {
   const useFallback = !!options?.fallback;
+  let steps: DlAttemptStep[] = [];
+  const emitSteps = (next: DlAttemptStep[], activeStage?: string) => {
+    steps = next;
+    options?.onTrace?.(steps, activeStage);
+  };
+
   onProgress(4, 'resolving');
 
   const ticket = await requestSignedTicket(track, bitrate, embedTags, useFallback, signal);
-  const candidates: { url: string; isPrimary: boolean }[] = [
-    { url: ticket.url, isPrimary: ticket.provider !== 'secondary' },
-  ];
-  if (ticket.fallbackUrl && ticket.fallbackUrl !== ticket.url) {
-    candidates.push({ url: ticket.fallbackUrl, isPrimary: false });
-  }
 
   let res: Response | null = null;
   let usedPrimary = false;
+  let sseSourceService: string | undefined;
   let lastErr: DownloadError | null = null;
 
-  for (let cIdx = 0; cIdx < candidates.length; cIdx++) {
-    const candidate = candidates[cIdx];
-    const hasNextCandidate = cIdx + 1 < candidates.length;
-    const maxAttempts = hasNextCandidate ? 1 : 2;
+  // Phase 1 (Primary): Live SSE /api/v1/prepare -> /api/v1/file/{token}
+  if (!useFallback && ticket.prepareUrl && ticket.primaryBase) {
+    try {
+      const prep = await preparePrimaryViaSse(
+        ticket.prepareUrl,
+        ticket.primaryBase,
+        () => steps,
+        emitSteps,
+        onProgress,
+        signal,
+      );
+      if (prep.fileUrl) {
+        const fetched = await fetch(prep.fileUrl, { signal });
+        const ct = (fetched.headers.get('content-type') || '').toLowerCase();
+        if (fetched.ok && !ct.includes('application/json') && !ct.includes('text/html')) {
+          res = fetched;
+          usedPrimary = true;
+          sseSourceService = prep.sourceService;
+        } else {
+          const svc = prep.sourceService || 'Primary API';
+          emitSteps(upsertStep(steps, { service: svc, status: 'failed', detail: 'File fetch failed' }));
+        }
+      } else if (!steps.length) {
+        emitSteps(upsertStep(steps, { service: 'Primary API', status: 'failed', detail: prep.error }));
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError') throw err;
+      const marked = steps.length
+        ? steps.map((s) => (s.status === 'trying' ? { ...s, status: 'failed' as const } : s))
+        : [{ service: 'Primary API', status: 'failed' as const, detail: 'Connection error' }];
+      emitSteps(marked, 'Primary failed, switching to Render...');
+    }
+  }
 
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+  // Phase 2 (Secondary): Render worker / server fallback
+  const secondaryUrl = useFallback ? ticket.url : ticket.fallbackUrl;
+  if (!res && secondaryUrl) {
+    emitSteps(
+      upsertStep(steps, { service: 'Render Worker', status: 'trying', detail: 'Backup worker' }),
+      'Trying Render Worker...',
+    );
+
+    for (let attempt = 0; attempt < 2; attempt++) {
       const resolveStart = Date.now();
       const resolveTimer = setInterval(() => {
         if (signal.aborted) return;
         const elapsed = Date.now() - resolveStart;
-        const pct = Math.min(24, 4 + Math.round((1 - Math.exp(-elapsed / 6000)) * 20));
+        const pct = Math.min(24, 8 + Math.round((1 - Math.exp(-elapsed / 6000)) * 16));
         onProgress(pct, 'resolving');
       }, 350);
 
       let fetched: Response | null = null;
       try {
         const reqUrl =
-          attempt > 0 && !candidate.isPrimary
+          attempt > 0
             ? (await requestSignedTicket(track, bitrate, embedTags, true, signal)).url
-            : candidate.url;
+            : secondaryUrl;
         fetched = await fetch(reqUrl, { signal });
       } catch (err: any) {
         clearInterval(resolveTimer);
         if (err?.name === 'AbortError') throw err;
-        lastErr = new DownloadError('Could not reach the download server. Try again.', {
+        lastErr = new DownloadError('Could not reach Render backup worker. Try again.', {
           code: 'timeout',
           retryAfter: 3,
         });
-        if (attempt + 1 < maxAttempts) {
+        if (attempt === 0) {
           await sleepAbortable(3000, signal);
           continue;
         }
@@ -325,7 +511,16 @@ export async function fetchTrackMp3Blob(
 
       if (fetched.ok && !isJsonOrHtml) {
         res = fetched;
-        usedPrimary = candidate.isPrimary;
+        usedPrimary = false;
+        const src = formatSourceName(fetched.headers.get('X-Source')) || undefined;
+        emitSteps(
+          upsertStep(steps, {
+            service: 'Render Worker',
+            status: 'worked',
+            detail: src,
+          }),
+          'Render Worker worked',
+        );
         break;
       }
 
@@ -340,18 +535,25 @@ export async function fetchTrackMp3Blob(
       });
       lastErr = errObj;
 
-      if (attempt + 1 < maxAttempts && TRANSIENT_CODES.has(code)) {
+      if (attempt === 0 && TRANSIENT_CODES.has(code)) {
         const waitSec = Math.min(12, Math.max(2, errObj.retryAfter || (code === 'busy' ? 5 : 3)));
-        onProgress(6, 'resolving');
+        onProgress(8, 'resolving');
         await sleepAbortable(waitSec * 1000, signal);
         continue;
       }
       break;
     }
 
-    if (res) break;
-    // Automatically move to secondary Render worker if primary failed
-    if (hasNextCandidate) onProgress(8, 'resolving');
+    if (!res) {
+      emitSteps(
+        upsertStep(steps, {
+          service: 'Render Worker',
+          status: 'failed',
+          detail: lastErr?.message,
+        }),
+        'All sources failed',
+      );
+    }
   }
 
   if (!res || !res.ok) {
@@ -359,7 +561,7 @@ export async function fetchTrackMp3Blob(
   }
 
   const contentType = (res.headers.get('content-type') || '').toLowerCase();
-  const primarySrc = res.headers.get('X-Download-Source');
+  const primarySrc = sseSourceService || res.headers.get('X-Download-Source');
   const isMp3Stream =
     usedPrimary ||
     res.headers.get('X-Download-Mode') === 'worker' ||
@@ -437,6 +639,7 @@ export async function fetchTrackMp3Blob(
       mode: dlMode,
       matchedSource,
       matchedTitle,
+      attempts: steps,
     };
   }
 
@@ -463,7 +666,7 @@ export async function fetchTrackMp3Blob(
   const coverBytes = await coverPromise;
   const blob = embedTags ? attachId3Tags(mp3Bytes, track, coverBytes) : new Blob([mp3Bytes], { type: 'audio/mpeg' });
   onProgress(99, 'encoding');
-  return { blob, filename: `${safeFileName(track)}.mp3`, mode: dlMode, matchedSource, matchedTitle };
+  return { blob, filename: `${safeFileName(track)}.mp3`, mode: dlMode, matchedSource, matchedTitle, attempts: steps };
 }
 
 export async function buildZipBlob(

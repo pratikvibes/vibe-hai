@@ -64,8 +64,8 @@ export const TrackRow = React.memo(function TrackRow({
   const lk = useAppStore((s) => s.likes.some((l) => l.id === t.id));
   const toggleLike = useAppStore((s) => s.toggleLike);
   const setSongMenu = useAppStore((s) => s.setSongMenu);
-  const setDownloadConfirmFor = useAppStore((s) => s.setDownloadConfirmFor);
   const setDownloadsOpen = useAppStore((s) => s.setDownloadsOpen);
+  const enqueueSong = useDownloadsStore((s) => s.enqueueSong);
   const dlStatus = useDownloadsStore((s) => s.tasks.find((d) => d.id === t.id)?.status);
   const dlProgress = useDownloadsStore((s) => s.tasks.find((d) => d.id === t.id)?.progress ?? 0);
 
@@ -74,7 +74,8 @@ export const TrackRow = React.memo(function TrackRow({
       setDownloadsOpen(true);
       return;
     }
-    setDownloadConfirmFor(t);
+    enqueueSong(t);
+    setDownloadsOpen(true);
   };
 
   return (

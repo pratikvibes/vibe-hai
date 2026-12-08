@@ -17,9 +17,10 @@ function normalizeUrl(raw?: string): string | null {
 
 function buildPrimaryUrl(
   base: string,
+  path: '/api/v1/download' | '/api/v1/prepare',
   opts: { id: string; q: string; title: string; artist: string; dur: number },
 ): string {
-  const u = new URL('/api/v1/download', `${base}/`);
+  const u = new URL(path, `${base}/`);
   u.searchParams.set('v', opts.id);
   u.searchParams.set('format', 'mp3');
   u.searchParams.set('bitrate', opts.q);
@@ -87,13 +88,16 @@ export async function POST(req: Request) {
   }
 
   const primaryBase = normalizeUrl(process.env.PRIMARY_DOWNLOAD_API_URL) || DEFAULT_PRIMARY_DOWNLOAD_API;
-  const primaryUrl = buildPrimaryUrl(primaryBase, { id, q, title, artist, dur });
+  const primaryUrl = buildPrimaryUrl(primaryBase, '/api/v1/download', { id, q, title, artist, dur });
+  const prepareUrl = buildPrimaryUrl(primaryBase, '/api/v1/prepare', { id, q, title, artist, dur });
   const secondaryUrl = buildSecondaryUrl(req, uid, { id, q, title, artist, dur, tags });
 
   if (forceSecondary) {
     return json({
       ok: true,
       url: secondaryUrl,
+      prepareUrl: null,
+      primaryBase,
       fallbackUrl: null,
       provider: 'secondary',
       expiresIn: EXPIRES_IN,
@@ -103,6 +107,8 @@ export async function POST(req: Request) {
   return json({
     ok: true,
     url: primaryUrl,
+    prepareUrl,
+    primaryBase,
     fallbackUrl: secondaryUrl,
     provider: 'primary',
     expiresIn: EXPIRES_IN,

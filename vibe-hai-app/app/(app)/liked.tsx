@@ -7,13 +7,14 @@ import { SkelRows } from '@/components/Skeletons';
 import { countOf, total } from '@/api/types';
 import { useAppStore } from '@/state/appStore';
 import { usePlayerStore } from '@/state/playerStore';
+import { useDownloadsStore } from '@/state/downloadsStore';
 import { C, FONT, u } from '@/theme/tokens';
 
 export default function LikedScreen() {
   const likes = useAppStore((s) => s.likes);
   const likesReady = useAppStore((s) => s.likesReady);
   const user = useAppStore((s) => s.user);
-  const setPlaylistDownloadFor = useAppStore((s) => s.setPlaylistDownloadFor);
+  const enqueuePlaylist = useDownloadsStore((s) => s.enqueuePlaylist);
   const playNow = usePlayerStore((s) => s.playNow);
   const setShuffle = usePlayerStore((s) => s.setShuffle);
 
@@ -63,7 +64,7 @@ export default function LikedScreen() {
         <Pressable
           style={[styles.actBtn, !likes.length && { opacity: 0.4 }]}
           disabled={!likes.length}
-          onPress={() => setPlaylistDownloadFor({ name: 'Liked Songs', tracks: likes })}
+          onPress={() => enqueuePlaylist('Liked Songs', likes)}
         >
           <Icon n="mp3" size={u(22)} color={C.text} />
         </Pressable>

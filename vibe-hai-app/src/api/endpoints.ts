@@ -137,6 +137,8 @@ export const endpoints = {
     api<{
       ok?: boolean;
       url?: string;
+      prepareUrl?: string | null;
+      primaryBase?: string | null;
       fallbackUrl?: string | null;
       provider?: string;
       expiresIn?: number;

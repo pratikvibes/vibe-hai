@@ -21,6 +21,7 @@ import { getApiBase } from '@/api/client';
 import { endpoints } from '@/api/endpoints';
 import { useAppStore } from '@/state/appStore';
 import { usePlayerStore } from '@/state/playerStore';
+import { useDownloadsStore } from '@/state/downloadsStore';
 import { coverUrl, gradientColorsFor } from '@/theme/cover';
 import { C, FONT, R, u } from '@/theme/tokens';
 
@@ -34,7 +35,7 @@ export default function PlaylistDetailScreen() {
   const setOpenListDetail = useAppStore((s) => s.setOpenListDetail);
   const loadLists = useAppStore((s) => s.loadLists);
   const say = useAppStore((s) => s.say);
-  const setPlaylistDownloadFor = useAppStore((s) => s.setPlaylistDownloadFor);
+  const enqueuePlaylist = useDownloadsStore((s) => s.enqueuePlaylist);
 
   const playNow = usePlayerStore((s) => s.playNow);
   const setShuffle = usePlayerStore((s) => s.setShuffle);
@@ -222,7 +223,7 @@ export default function PlaylistDetailScreen() {
         <Pressable
           style={[styles.actBtn, !n && { opacity: 0.4 }]}
           disabled={!n}
-          onPress={() => setPlaylistDownloadFor({ name: pl.name, tracks: pl.tracks })}
+          onPress={() => enqueuePlaylist(pl.name, pl.tracks)}
         >
           <Icon n="mp3" size={u(22)} color={C.text} />
         </Pressable>
@@ -305,7 +306,7 @@ export default function PlaylistDetailScreen() {
               disabled={!n}
               onPress={() => {
                 setMenuOpen(false);
-                setPlaylistDownloadFor({ name: pl.name, tracks: pl.tracks });
+                enqueuePlaylist(pl.name, pl.tracks);
               }}
             >
               <Icon n="mp3" size={u(18)} color={C.text} />
