@@ -1086,6 +1086,10 @@ a.person:hover{background:var(--bg-3)}
 .prof-c b{color:var(--text)}
 .prof-c button{color:inherit;border-radius:6px}.prof-c button:hover{color:var(--text);text-decoration:underline}
 .prof-list{margin:8px 0 20px;padding:12px;border-radius:var(--r-md);background:var(--bg-2)}
+.prof-seg{margin-bottom:0}
+.prof-seg button{min-height:36px;font-size:13.5px}
+.prof-dlg-list{max-height:min(52dvh,380px);overflow-y:auto;overscroll-behavior:contain;margin:0 -4px;padding:0 4px}
+.prof-dlg-list .person{padding:8px 6px;gap:12px}
 .pav-sk{width:152px;height:152px;border-radius:50%}
 
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:var(--r-pill);background:var(--bg-3);margin-bottom:8px}

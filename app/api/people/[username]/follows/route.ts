@@ -3,7 +3,11 @@ export const dynamic = 'force-dynamic';
 /* ?kind=followers | following */
 export async function GET(req: Request, { params }: any) {
   const uid = await getUserId(); if (!uid) return unauth();
-  const t = (await sql`SELECT id FROM users WHERE lower(username)=${String(params.username).toLowerCase()}`)[0]?.id;
+  let uname = String(params?.username || '');
+  try { uname = decodeURIComponent(uname); } catch {}
+  uname = uname.trim().replace(/^@/, '').toLowerCase();
+  if (!uname) return json({ error: 'Not found' }, 404);
+  const t = (await sql`SELECT id FROM users WHERE lower(username)=${uname}`)[0]?.id;
   if (!t) return json({ error: 'Not found' }, 404);
   const followers = new URL(req.url).searchParams.get('kind') !== 'following';
   const people = followers
