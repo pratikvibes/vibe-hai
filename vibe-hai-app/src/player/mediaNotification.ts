@@ -1,22 +1,17 @@
 import * as FileSystem from 'expo-file-system';
 import TrackPlayer, {
-  AppKilledPlaybackBehavior,
-  Capability,
   RepeatMode,
   State,
 } from 'react-native-track-player';
 import type { T } from '@/api/types';
+import { ensureNativePlayerSetup, isDirectNativeActive } from './directEngine';
 
 /**
- * Full-duration silent MP3 companion for Engine A (YouTube WebView).
+ * Full-duration silent MP3 companion for Engine A (YouTube WebView fallback).
  *
- * Why full-duration silent MP3 instead of a short looping WAV:
- *  - Android's MediaSession / ExoPlayer reads the real duration directly from the audio file,
- *    so matching the song's duration makes the notification show the exact song length (e.g. 3:42)
- *    with a working seek bar instead of a 4-second loop.
- *  - It never hits a 4-second loop boundary that can re-trigger ExoPlayer audio focus and pause WebView.
- *  - One valid MPEG-1 Layer III 32 kbps 48 kHz mono silent frame is exactly 96 bytes (24 ms,
- *    128 Base64 chars with zero padding), so a 3:30 song is only ~840 KB and builds in ~2 ms.
+ * Only runs when native direct ExoPlayer playback is NOT active (i.e. fallback mode).
+ * Shares TrackPlayer initialization with directEngine so switching between native playback
+ * and WebView fallback never strips progressUpdateEventInterval or foreground service options.
  */
 
 // 96-byte MPEG-1 Layer III, 32 kbps, 48000 Hz, mono silent frame (0xFF 0xFB 0x14 0xC0 + 92x 0x00)
@@ -47,10 +42,10 @@ async function writeSilentMp3ForDuration(durationSec: number): Promise<string | 
 }
 
 let companionReady = false;
-let setupPromise: Promise<boolean> | null = null;
 let loadedTrackId: string | null = null;
 let loadedDurationSec = 0;
 let loadedUsedFallback = false;
+let detachGen = 0;
 let opChain: Promise<void> = Promise.resolve();
 let lastDriftCheckAt = 0;
 
@@ -61,61 +56,27 @@ function serialize(fn: () => Promise<void>): Promise<void> {
 
 async function setupCompanion(): Promise<boolean> {
   if (companionReady) return true;
-  if (setupPromise) return setupPromise;
-
-  setupPromise = (async () => {
-    try {
-      try {
-        await TrackPlayer.setupPlayer({
-          autoHandleInterruptions: false,
-        } as any);
-      } catch (e: any) {
-        if (!/already been initialized|already initialized/i.test(String(e?.message || e))) {
-          throw e;
-        }
-      }
-      await TrackPlayer.updateOptions({
-        android: {
-          appKilledPlaybackBehavior: AppKilledPlaybackBehavior.StopPlaybackAndRemoveNotification,
-          alwaysPauseOnInterruption: false,
-          stopForegroundGracePeriod: 15,
-        } as any,
-        capabilities: [
-          Capability.Play,
-          Capability.Pause,
-          Capability.SkipToNext,
-          Capability.SkipToPrevious,
-          Capability.SeekTo,
-        ],
-        compactCapabilities: [
-          Capability.SkipToPrevious,
-          Capability.Play,
-          Capability.Pause,
-          Capability.SkipToNext,
-        ],
-        notificationCapabilities: [
-          Capability.Play,
-          Capability.Pause,
-          Capability.SkipToNext,
-          Capability.SkipToPrevious,
-          Capability.SeekTo,
-        ],
-      });
-      companionReady = true;
-      return true;
-    } catch {
-      setupPromise = null;
-      return false;
-    }
-  })();
-
-  return setupPromise;
+  const ok = await ensureNativePlayerSetup();
+  if (ok) companionReady = true;
+  return ok;
 }
 
-async function applyPlayingState(playing: boolean): Promise<void> {
-  if (!loadedTrackId) return;
+/**
+ * Detach the silent notification companion without calling TrackPlayer.reset().
+ * Called when native direct ExoPlayer playback takes over TrackPlayer.
+ */
+export function markNotificationDetached(): void {
+  detachGen += 1;
+  loadedTrackId = null;
+  loadedDurationSec = 0;
+  loadedUsedFallback = false;
+}
+
+async function applyPlayingState(playing: boolean, gen: number): Promise<void> {
+  if (!loadedTrackId || gen !== detachGen || isDirectNativeActive()) return;
   try {
     const st = await TrackPlayer.getPlaybackState().catch(() => null);
+    if (gen !== detachGen || isDirectNativeActive()) return;
     const isPlaying = st?.state === State.Playing;
     if (playing && !isPlaying) {
       await TrackPlayer.setVolume(0);
@@ -136,9 +97,11 @@ export function syncNotificationTrack(
   startSeconds = 0,
   overrideDuration?: number
 ): Promise<void> {
+  const gen = detachGen;
   return serialize(async () => {
+    if (gen !== detachGen || isDirectNativeActive()) return;
     const ok = await setupCompanion();
-    if (!ok) return;
+    if (!ok || gen !== detachGen || isDirectNativeActive()) return;
 
     const rawDur = overrideDuration && overrideDuration > 0 ? overrideDuration : t.duration || 0;
     const usedFallback = rawDur <= 0;
@@ -153,7 +116,7 @@ export function syncNotificationTrack(
 
     if (!sameTrack || needsDurationUpgrade) {
       const uri = await writeSilentMp3ForDuration(targetDur);
-      if (!uri) return;
+      if (!uri || gen !== detachGen || isDirectNativeActive()) return;
 
       const trackObj = {
         id: `vh-silent-${t.id}`,
@@ -166,9 +129,11 @@ export function syncNotificationTrack(
 
       try {
         const q = await TrackPlayer.getQueue().catch(() => []);
+        if (gen !== detachGen || isDirectNativeActive()) return;
         let swapped = false;
         if (q.length > 0 && typeof (TrackPlayer as any).load === 'function') {
           try {
+            await TrackPlayer.removeUpcomingTracks().catch(() => {});
             await (TrackPlayer as any).load(trackObj);
             swapped = true;
           } catch {}
@@ -177,6 +142,7 @@ export function syncNotificationTrack(
           await TrackPlayer.reset().catch(() => {});
           await TrackPlayer.add(trackObj);
         }
+        if (gen !== detachGen || isDirectNativeActive()) return;
         await TrackPlayer.setRepeatMode(RepeatMode.Off);
         await TrackPlayer.setVolume(0);
         if (startSeconds > 0.5) {
@@ -190,22 +156,24 @@ export function syncNotificationTrack(
       }
     }
 
-    await applyPlayingState(playing);
+    await applyPlayingState(playing, gen);
   });
 }
 
 /** Update only the Play/Pause state on the notification without reloading audio. */
 export function syncNotificationPlaying(playing: boolean): Promise<void> {
+  const gen = detachGen;
   return serialize(async () => {
-    if (!companionReady || !loadedTrackId) return;
-    await applyPlayingState(playing);
+    if (!companionReady || !loadedTrackId || gen !== detachGen || isDirectNativeActive()) return;
+    await applyPlayingState(playing, gen);
   });
 }
 
 /** Immediately jump the notification seek bar to match an explicit user seek. */
 export function syncNotificationPosition(seconds: number): Promise<void> {
+  const gen = detachGen;
   return serialize(async () => {
-    if (!companionReady || !loadedTrackId) return;
+    if (!companionReady || !loadedTrackId || gen !== detachGen || isDirectNativeActive()) return;
     const clamped = Math.max(0, loadedDurationSec > 1 ? Math.min(seconds, loadedDurationSec - 1) : seconds);
     await TrackPlayer.seekTo(clamped).catch(() => {});
   });
@@ -222,7 +190,7 @@ export function syncNotificationProgress(
   playing: boolean,
   onReloaded?: () => void
 ): void {
-  if (!t || !companionReady || loadedTrackId !== t.id) return;
+  if (!t || !companionReady || loadedTrackId !== t.id || isDirectNativeActive()) return;
 
   // If the song had no duration metadata before playback, rebuild once with YouTube's exact length
   if (loadedUsedFallback && dur > 5 && Math.abs(Math.round(dur) - loadedDurationSec) >= 3) {
@@ -236,9 +204,10 @@ export function syncNotificationProgress(
   if (now - lastDriftCheckAt < 5000) return;
   lastDriftCheckAt = now;
 
+  const gen = detachGen;
   TrackPlayer.getProgress()
     .then((p) => {
-      if (loadedTrackId !== t.id) return;
+      if (loadedTrackId !== t.id || gen !== detachGen || isDirectNativeActive()) return;
       if (Math.abs((p?.position || 0) - cur) >= 2.5) {
         const clamped = Math.max(0, loadedDurationSec > 1 ? Math.min(cur, loadedDurationSec - 1) : cur);
         TrackPlayer.seekTo(clamped).catch(() => {});
@@ -249,11 +218,13 @@ export function syncNotificationProgress(
 
 /** Tear down the companion notification when playback is stopped completely. */
 export function clearNotification(): Promise<void> {
+  detachGen += 1;
+  const gen = detachGen;
   return serialize(async () => {
     loadedTrackId = null;
     loadedDurationSec = 0;
     loadedUsedFallback = false;
-    if (!companionReady) return;
+    if (!companionReady || gen !== detachGen || isDirectNativeActive()) return;
     await TrackPlayer.reset().catch(() => {});
   });
 }

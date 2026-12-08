@@ -44,6 +44,14 @@ private class BackgroundWebView(context: Context) : WebView(context) {
     super.onVisibilityChanged(changedView, View.VISIBLE)
   }
 
+  override fun onVisibilityAggregated(isVisible: Boolean) {
+    super.onVisibilityAggregated(true)
+  }
+
+  override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+    super.onWindowFocusChanged(true)
+  }
+
   override fun getWindowVisibility(): Int = View.VISIBLE
 }
 
