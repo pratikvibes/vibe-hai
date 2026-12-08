@@ -3,10 +3,10 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from './AppProvider';
 import Icon from './Icon';
-import { api } from '@/lib/types';
+import { api, fmtJoined } from '@/lib/types';
 import { gradientFor } from '@/lib/cover';
 
-export type Person = { id: number; username: string; display_name?: string | null; avatar?: string | null; followers?: number; following?: boolean; me?: boolean };
+export type Person = { id: number; username: string; display_name?: string | null; avatar?: string | null; joined?: string | null; followers?: number; following?: boolean; me?: boolean };
 
 export function Avatar({ u, size = 48 }: { u: { username: string; display_name?: string | null; avatar?: string | null }; size?: number }) {
   const shown = u.display_name || u.username || '?';
@@ -31,10 +31,14 @@ export function FollowBtn({ username, on, onChange, size = 'sm' }: { username: s
 export function PersonRow({ p, onToggle }: { p: Person; onToggle?: (v: boolean) => void }) {
   const [on, setOn] = useState(!!p.following);
   useEffect(() => setOn(!!p.following), [p.following]);
+  const joined = fmtJoined(p.joined);
   return (
     <Link className="person" href={'/u/' + encodeURIComponent(p.username)}>
       <Avatar u={p} />
-      <span className="info"><b>{p.display_name || p.username}</b><span>@{p.username}{typeof p.followers === 'number' ? ` \u00b7 ${p.followers} ${p.followers === 1 ? 'follower' : 'followers'}` : ''}</span></span>
+      <span className="info">
+        <b>{p.display_name || p.username}</b>
+        <span>@{p.username}{typeof p.followers === 'number' ? ` \u00b7 ${p.followers} ${p.followers === 1 ? 'follower' : 'followers'}` : ''}{joined ? ` \u00b7 Joined ${joined}` : ''}</span>
+      </span>
       {!p.me && <FollowBtn username={p.username} on={on} onChange={(v) => { setOn(v); onToggle?.(v); }} />}
     </Link>
   );

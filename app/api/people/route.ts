@@ -8,7 +8,7 @@ export async function GET(req: Request) {
   const q = raw.replace(/^@/, '').slice(0, 40).toLowerCase();
   if (!q && !isHandle) return json({ people: [] });
   if (!q && isHandle) {
-    const people = await sql`SELECT u.id,u.username,u.display_name,u.avatar,
+    const people = await sql`SELECT u.id,u.username,u.display_name,u.avatar,u.created_at AS joined,
       (u.id=${uid}) AS me,
       (SELECT COUNT(*)::int FROM follows WHERE following_id=u.id) AS followers,
       EXISTS(SELECT 1 FROM follows WHERE follower_id=${uid} AND following_id=u.id) AS following
@@ -17,7 +17,7 @@ export async function GET(req: Request) {
     return json({ people });
   }
   const starts = esc(q) + '%', has = '%' + esc(q) + '%';
-  const people = await sql`SELECT u.id,u.username,u.display_name,u.avatar,
+  const people = await sql`SELECT u.id,u.username,u.display_name,u.avatar,u.created_at AS joined,
     (u.id=${uid}) AS me,
     (SELECT COUNT(*)::int FROM follows WHERE following_id=u.id) AS followers,
     EXISTS(SELECT 1 FROM follows WHERE follower_id=${uid} AND following_id=u.id) AS following

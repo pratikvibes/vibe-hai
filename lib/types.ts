@@ -74,6 +74,13 @@ export function ago(iso?: string) {
   const y = Math.floor(d / 365); return `${y} ${y === 1 ? 'year' : 'years'} ago`;
 }
 
+export function fmtJoined(iso?: string | null) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
 /** 3725 -> "1 hr 2 min", 200 -> "3 min 20 sec" (like Spotify) */
 export function totalSecs(s: number) {
   s = Math.max(0, Math.round(s || 0));

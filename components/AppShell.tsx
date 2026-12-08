@@ -16,7 +16,7 @@ import { Avatar, type Person } from './People';
 import { useApp } from './AppProvider';
 import { countOf } from './Rows';
 import { coverStyle, coverUrl, coverInitial } from '@/lib/cover';
-import { T, api, MAX_LIST } from '@/lib/types';
+import { T, api, fmtJoined, MAX_LIST } from '@/lib/types';
 
 const NAV = [
   { k: 'Home', label: 'Home', icon: 'home', href: '/' },
@@ -241,7 +241,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     {it.k === 't'
                       ? <><b>{it.t.title}</b><span>Song &middot; {it.t.artist}</span></>
                       : it.k === 'p'
-                        ? <><b>{it.p.display_name || it.p.username}</b><span>@{it.p.username}{it.p.me ? ' \u00b7 You' : ' \u00b7 Account'}</span></>
+                        ? <><b>{it.p.display_name || it.p.username}</b><span>@{it.p.username}{it.p.me ? ' \u00b7 You' : ''}{fmtJoined(it.p.joined) ? ` \u00b7 Joined ${fmtJoined(it.p.joined)}` : (!it.p.me ? ' \u00b7 Account' : '')}</span></>
                         : <><b>{qTrim ? (isHandleQ ? <>Search people for &ldquo;{it.q}&rdquo;</> : <>Search for &ldquo;{it.q}&rdquo;</>) : it.q}</b><span>{qTrim ? (isHandleQ ? 'Open People results' : 'Press Enter to play the top match') : 'Search'}</span></>}
                   </div>
                   {!qTrim && (it.k === 'q' || it.k === 't')

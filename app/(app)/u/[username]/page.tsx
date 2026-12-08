@@ -7,7 +7,7 @@ import { useApp, useTitle } from '@/components/AppProvider';
 import { Avatar, FollowBtn, PersonRow, type Person } from '@/components/People';
 import { Cover, Empty, countOf } from '@/components/Rows';
 import { Dialog } from '@/components/Views';
-import { api } from '@/lib/types';
+import { api, fmtJoined } from '@/lib/types';
 
 export default function Profile() {
   const rawParam = String(useParams()?.username || '');
@@ -39,6 +39,7 @@ export default function Profile() {
   if (!d) return <div className="prof"><div className="prof-hero"><i className="sk pav-sk" /><div className="prof-t"><i className="sk l2" /><i className="sk l3" /></div></div></div>;
   if (d.error || !d.user) return <div className="notfound"><Empty title="User not found" body={`There is no one called @${username}.`} href="/search" action="Search people" /></div>;
   const u = d.user, shown = u.display_name || u.username, me = !!(d.me || (viewer && u.username === viewer.username));
+  const joined = fmtJoined(u.joined);
   const playlists = Array.isArray(d.playlists) ? d.playlists : [];
   const openList = (k: 'followers' | 'following') => setList(list === k ? '' : k);
 
@@ -49,7 +50,7 @@ export default function Profile() {
         <div className="prof-t">
           <span className="kicker">Profile</span>
           <h1 className="title">{shown}</h1>
-          <p className="mute prof-h">@{u.username}</p>
+          <p className="mute prof-h">@{u.username}{joined ? ` \u00b7 Joined ${joined}` : ''}</p>
           <p className="prof-c">
             <button onClick={() => openList('followers')} aria-haspopup="dialog" aria-expanded={list === 'followers'}><b>{fc}</b> {fc === 1 ? 'follower' : 'followers'}</button>
             <button onClick={() => openList('following')} aria-haspopup="dialog" aria-expanded={list === 'following'}><b>{fing}</b> following</button>
