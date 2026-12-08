@@ -3,7 +3,7 @@ import Constants from 'expo-constants';
 
 const TOKEN_KEY = 'vh_token';
 const API_URL_KEY = 'vh_api_url';
-const DEFAULT_API = (process.env.EXPO_PUBLIC_API_URL || 'https://vibehai.vercel.app').replace(/\/+$/, '');
+const DEFAULT_API = (process.env.EXPO_PUBLIC_API_URL || 'https://vibehai.us.ci').replace(/\/+$/, '');
 
 let cachedToken: string | null | undefined;
 let cachedApiBase: string | null = null;

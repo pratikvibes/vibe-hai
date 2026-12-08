@@ -22,8 +22,8 @@ export function gradientColorsFor(seed: string | number): {
 } {
   const n = hash(String(seed));
   const [a, b] = PAL[n % PAL.length];
-  const c = PAL[(n >> 5) % PAL.length][1];
-  const ang = ((n >> 9) % 360) * (Math.PI / 180);
+  const c = PAL[(n >>> 5) % PAL.length][1];
+  const ang = ((n >>> 9) % 360) * (Math.PI / 180);
   const dx = Math.cos(ang) * 0.5;
   const dy = Math.sin(ang) * 0.5;
   const tintRgb = `${parseInt(a.slice(1, 3), 16)},${parseInt(a.slice(3, 5), 16)},${parseInt(a.slice(5, 7), 16)}`;

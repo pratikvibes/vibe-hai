@@ -1,37 +1,49 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import Icon from '@/components/Icon';
 import { PlaylistCover, UserAvatar } from '@/components/Cover';
 import { Empty } from '@/components/Rows';
 import { SkelRows } from '@/components/Skeletons';
-import { countOf, type Person } from '@/api/types';
+import { countOf, fmtJoined, type Person } from '@/api/types';
 import { endpoints } from '@/api/endpoints';
 import { useAppStore } from '@/state/appStore';
 import { C, FONT, R, u } from '@/theme/tokens';
 
 export default function ProfileScreen() {
   const params = useLocalSearchParams<{ username: string }>();
-  const username = decodeURIComponent(params.username || '');
+  const raw = String(params.username || '');
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {}
+  const username = decoded.trim().replace(/^@/, '');
+
   const viewer = useAppStore((s) => s.user);
   const say = useAppStore((s) => s.say);
 
   const [d, setD] = useState<any>(null);
   const [follow, setFollow] = useState(false);
   const [fc, setFc] = useState(0);
+  const [fing, setFing] = useState(0);
   const [listMode, setListMode] = useState<'' | 'followers' | 'following'>('');
   const [people, setPeople] = useState<Person[] | null>(null);
 
   useEffect(() => {
+    if (!username) {
+      setD({ error: 'Not found' });
+      return;
+    }
     let live = true;
     setD(null);
     setListMode('');
     endpoints.person(username).then((r) => {
       if (!live) return;
-      setD(r);
-      if (!r.error) {
+      setD(r || { error: 'Not found' });
+      if (r && !r.error) {
         setFollow(!!r.is_following);
         setFc(r.followers || 0);
+        setFing(r.following || 0);
       }
     });
     return () => {
@@ -40,7 +52,7 @@ export default function ProfileScreen() {
   }, [username]);
 
   useEffect(() => {
-    if (!listMode) return;
+    if (!listMode || !username) return;
     let live = true;
     setPeople(null);
     endpoints.follows(username, listMode).then((r) => {
@@ -59,7 +71,7 @@ export default function ProfileScreen() {
     );
   }
 
-  if (d.error) {
+  if (d.error || !d.user) {
     return (
       <Empty
         title="User not found"
@@ -72,14 +84,16 @@ export default function ProfileScreen() {
 
   const uObj = d.user;
   const shown = uObj.display_name || uObj.username;
-  const me = d.me || uObj.username === viewer?.username;
+  const me = !!(d.me || (viewer && uObj.username === viewer.username));
+  const joined = fmtJoined(uObj.joined);
+  const playlists = Array.isArray(d.playlists) ? d.playlists : [];
 
   const toggleFollow = async () => {
     const r = follow ? await endpoints.unfollow(uObj.username) : await endpoints.follow(uObj.username);
     if (r.error) return say(r.error);
     const next = !follow;
     setFollow(next);
-    setFc((n) => n + (next ? 1 : -1));
+    setFc((n) => Math.max(0, n + (next ? 1 : -1)));
   };
 
   return (
@@ -88,22 +102,25 @@ export default function ProfileScreen() {
         <UserAvatar user={uObj} size={u(96)} />
         <Text style={styles.kicker}>Profile</Text>
         <Text style={styles.name}>{shown}</Text>
-        <Text style={styles.handle}>@{uObj.username}</Text>
+        <Text style={styles.handle}>
+          @{uObj.username}
+          {joined ? ` · Joined ${joined}` : ''}
+        </Text>
 
         <View style={styles.counts}>
-          <Pressable onPress={() => setListMode(listMode === 'followers' ? '' : 'followers')}>
+          <Pressable onPress={() => setListMode('followers')} hitSlop={6}>
             <Text style={styles.cntTxt}>
               <Text style={styles.cntB}>{fc}</Text> {fc === 1 ? 'follower' : 'followers'}
             </Text>
           </Pressable>
-          <Pressable onPress={() => setListMode(listMode === 'following' ? '' : 'following')}>
+          <Pressable onPress={() => setListMode('following')} hitSlop={6}>
             <Text style={styles.cntTxt}>
-              <Text style={styles.cntB}>{d.following}</Text> following
+              <Text style={styles.cntB}>{fing}</Text> following
             </Text>
           </Pressable>
           <Text style={styles.cntTxt}>
-            <Text style={styles.cntB}>{d.playlists.length}</Text> public{' '}
-            {d.playlists.length === 1 ? 'playlist' : 'playlists'}
+            <Text style={styles.cntB}>{playlists.length}</Text> public{' '}
+            {playlists.length === 1 ? 'playlist' : 'playlists'}
           </Text>
         </View>
 
@@ -121,43 +138,8 @@ export default function ProfileScreen() {
         )}
       </View>
 
-      {listMode ? (
-        <View style={styles.card}>
-          <View style={styles.rowBetween}>
-            <Text style={styles.secH}>
-              {listMode === 'followers' ? 'Followers' : 'Following'}
-            </Text>
-            <Pressable onPress={() => setListMode('')}>
-              <Text style={styles.linkTxt}>Close</Text>
-            </Pressable>
-          </View>
-          {!people ? (
-            <Text style={styles.mute}>Loading...</Text>
-          ) : !people.length ? (
-            <Text style={styles.mute}>
-              {listMode === 'followers' ? 'No followers yet.' : 'Not following anyone yet.'}
-            </Text>
-          ) : (
-            people.map((p) => (
-              <Pressable
-                key={p.id}
-                style={styles.pRow}
-                onPress={() => router.push(`/(app)/u/${encodeURIComponent(p.username)}` as any)}
-              >
-                <UserAvatar user={p} size={u(38)} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.pName}>{p.display_name || p.username}</Text>
-                  <Text style={styles.mute}>@{p.username}</Text>
-                </View>
-                <Icon n="right" size={u(16)} color={C.text3} />
-              </Pressable>
-            ))
-          )}
-        </View>
-      ) : null}
-
       <Text style={styles.secH}>Public playlists</Text>
-      {!d.playlists.length ? (
+      {!playlists.length ? (
         <Text style={styles.mute}>
           {me
             ? 'You have no public playlists. Open a playlist, tap Share and switch it to Public.'
@@ -165,7 +147,7 @@ export default function ProfileScreen() {
         </Text>
       ) : (
         <View style={styles.grid}>
-          {d.playlists.map((p: any) => (
+          {playlists.map((p: any) => (
             <Pressable
               key={p.id}
               style={styles.plCard}
@@ -181,6 +163,83 @@ export default function ProfileScreen() {
           ))}
         </View>
       )}
+
+      {/* Followers / Following Modal Pop-up */}
+      <Modal
+        visible={!!listMode}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setListMode('')}
+      >
+        <Pressable style={styles.scrim} onPress={() => setListMode('')}>
+          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.grab} />
+            <View style={styles.rowBetween}>
+              <Text style={styles.secH}>
+                {listMode === 'followers' ? 'Followers' : 'Following'}
+              </Text>
+              <Pressable onPress={() => setListMode('')} hitSlop={8}>
+                <Icon n="x" size={u(20)} color={C.text2} />
+              </Pressable>
+            </View>
+
+            <View style={styles.seg}>
+              <Pressable
+                style={[styles.segBtn, listMode === 'followers' && styles.segOn]}
+                onPress={() => setListMode('followers')}
+              >
+                <Text style={[styles.segTxt, listMode === 'followers' && styles.segTxtOn]}>
+                  Followers ({fc})
+                </Text>
+              </Pressable>
+              <Pressable
+                style={[styles.segBtn, listMode === 'following' && styles.segOn]}
+                onPress={() => setListMode('following')}
+              >
+                <Text style={[styles.segTxt, listMode === 'following' && styles.segTxtOn]}>
+                  Following ({fing})
+                </Text>
+              </Pressable>
+            </View>
+
+            <ScrollView style={styles.modalList}>
+              {!people ? (
+                <SkelRows n={4} />
+              ) : !people.length ? (
+                <Text style={[styles.mute, { paddingVertical: u(18), textAlign: 'center' }]}>
+                  {listMode === 'followers' ? 'No followers yet.' : 'Not following anyone yet.'}
+                </Text>
+              ) : (
+                people.map((p) => {
+                  const pJoined = fmtJoined(p.joined);
+                  return (
+                    <Pressable
+                      key={p.id}
+                      style={styles.pRow}
+                      onPress={() => {
+                        setListMode('');
+                        router.push(`/(app)/u/${encodeURIComponent(p.username)}` as any);
+                      }}
+                    >
+                      <UserAvatar user={p} size={u(42)} />
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={styles.pName} numberOfLines={1}>
+                          {p.display_name || p.username}
+                        </Text>
+                        <Text style={styles.mute} numberOfLines={1}>
+                          @{p.username}
+                          {pJoined ? ` · Joined ${pJoined}` : ''}
+                        </Text>
+                      </View>
+                      <Icon n="right" size={u(16)} color={C.text3} />
+                    </Pressable>
+                  );
+                })
+              )}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </ScrollView>
   );
 }
@@ -191,8 +250,8 @@ const styles = StyleSheet.create({
   hero: { alignItems: 'center', gap: u(6), paddingVertical: u(10) },
   kicker: { color: C.text3, fontFamily: FONT.bold, fontSize: u(11), textTransform: 'uppercase', marginTop: u(6) },
   name: { color: C.text, fontFamily: FONT.black, fontSize: u(24) },
-  handle: { color: C.text2, fontFamily: FONT.medium, fontSize: u(14) },
-  counts: { flexDirection: 'row', gap: u(14), marginTop: u(4) },
+  handle: { color: C.text2, fontFamily: FONT.medium, fontSize: u(13.5), textAlign: 'center' },
+  counts: { flexDirection: 'row', gap: u(14), marginTop: u(4), flexWrap: 'wrap', justifyContent: 'center' },
   cntTxt: { color: C.text2, fontFamily: FONT.regular, fontSize: u(13) },
   cntB: { color: C.text, fontFamily: FONT.bold },
   btn: {
@@ -208,21 +267,46 @@ const styles = StyleSheet.create({
   btnSolid: { backgroundColor: C.accent },
   btnTxt: { color: C.text, fontFamily: FONT.semi, fontSize: u(13.5) },
   btnSolidTxt: { color: C.accentInk, fontFamily: FONT.bold },
-  card: {
-    backgroundColor: C.bg2,
-    borderWidth: 1,
-    borderColor: C.line,
-    borderRadius: R.card,
-    padding: u(12),
-    gap: u(8),
-  },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   secH: { color: C.text, fontFamily: FONT.bold, fontSize: u(18) },
-  linkTxt: { color: C.accent, fontFamily: FONT.semi, fontSize: u(13) },
   mute: { color: C.text2, fontFamily: FONT.regular, fontSize: u(12.5) },
-  pRow: { flexDirection: 'row', alignItems: 'center', gap: u(10), paddingVertical: u(6) },
-  pName: { color: C.text, fontFamily: FONT.semi, fontSize: u(14) },
+  pRow: { flexDirection: 'row', alignItems: 'center', gap: u(10), paddingVertical: u(8) },
+  pName: { color: C.text, fontFamily: FONT.semi, fontSize: u(14.5) },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: u(16) },
   plCard: { width: '48%', gap: u(4) },
   plName: { color: C.text, fontFamily: FONT.semi, fontSize: u(14), marginTop: u(3) },
+  scrim: { flex: 1, backgroundColor: C.scrim, justifyContent: 'flex-end' },
+  sheet: {
+    backgroundColor: C.bg2,
+    borderTopLeftRadius: u(20),
+    borderTopRightRadius: u(20),
+    borderTopWidth: 1,
+    borderColor: C.line,
+    paddingHorizontal: u(16),
+    paddingTop: u(10),
+    paddingBottom: u(24),
+    gap: u(12),
+    maxHeight: '78%',
+  },
+  grab: {
+    alignSelf: 'center',
+    width: u(38),
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: C.lineStrong,
+    marginBottom: u(2),
+  },
+  seg: {
+    flexDirection: 'row',
+    backgroundColor: C.bg1,
+    borderRadius: R.pill,
+    padding: 3,
+    borderWidth: 1,
+    borderColor: C.line,
+  },
+  segBtn: { flex: 1, paddingVertical: u(7), borderRadius: R.pill, alignItems: 'center' },
+  segOn: { backgroundColor: C.bg4 },
+  segTxt: { color: C.text2, fontFamily: FONT.semi, fontSize: u(12.5) },
+  segTxtOn: { color: C.text },
+  modalList: { maxHeight: u(380) },
 });

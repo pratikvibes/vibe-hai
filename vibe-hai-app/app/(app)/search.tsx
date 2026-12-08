@@ -13,7 +13,7 @@ import Icon from '@/components/Icon';
 import { UserAvatar } from '@/components/Cover';
 import { Empty, TrackRow } from '@/components/Rows';
 import { SkelRows } from '@/components/Skeletons';
-import { CATS, countOf, type Person, type T } from '@/api/types';
+import { CATS, countOf, fmtJoined, type Person, type T } from '@/api/types';
 import { endpoints } from '@/api/endpoints';
 import { useAppStore } from '@/state/appStore';
 import { usePlayerStore } from '@/state/playerStore';
@@ -71,12 +71,16 @@ export default function SearchScreen() {
     setErr('');
 
     const t = setTimeout(async () => {
-      if (mode === 'people') {
+      const isHandle = text.startsWith('@');
+      if (mode === 'people' || isHandle) {
         const d = await endpoints.people(text.replace(/^@/, ''));
         if (my !== seq.current) return;
         setBusy(false);
         if (d.error) setErr('Could not search people. Try again.');
-        else setPeople(d.people || []);
+        else {
+          setPeople(d.people || []);
+          setResults([]);
+        }
         return;
       }
 
@@ -97,6 +101,10 @@ export default function SearchScreen() {
   const submitTop = () => {
     const t = query.trim();
     if (!t) return;
+    if (t.startsWith('@')) {
+      setMode('people');
+      return;
+    }
     addRecent({ k: 'q', q: t });
     if (mode === 'songs' && results[0]) {
       addRecent({ k: 't', t: results[0] });
@@ -116,7 +124,7 @@ export default function SearchScreen() {
             style={styles.sinput}
             value={query}
             onChangeText={setQuery}
-            placeholder="What do you want to play?"
+            placeholder="What do you want to play? (@ for people)"
             placeholderTextColor={C.text3}
             returnKeyType="search"
             autoCapitalize="none"
@@ -147,10 +155,10 @@ export default function SearchScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        {mode === 'people' ? (
+        {mode === 'people' || query.trim().startsWith('@') ? (
           !query.trim() ? (
             <Text style={styles.mute}>
-              Type a username in the search box to find people, follow them and see their public playlists.
+              Type a username (or @username) to find people, follow them and see their public playlists.
             </Text>
           ) : busy ? (
             <SkelRows n={5} />
@@ -158,28 +166,37 @@ export default function SearchScreen() {
             <Text style={styles.mute}>{err}</Text>
           ) : !people.length ? (
             <Text style={styles.mute}>
-              No one found for &ldquo;{query.trim()}&rdquo;. Check the spelling of the username.
+              {query.trim() === '@'
+                ? 'No accounts found yet.'
+                : `No one found for “${query.trim()}”. Check the spelling of the username.`}
             </Text>
           ) : (
-            people.map((p) => (
-              <Pressable
-                key={p.id}
-                style={styles.personRow}
-                onPress={() => router.push(`/(app)/u/${encodeURIComponent(p.username)}` as any)}
-              >
-                <UserAvatar user={p} size={u(46)} />
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={styles.pName} numberOfLines={1}>{p.display_name || p.username}</Text>
-                  <Text style={styles.pSub} numberOfLines={1}>
-                    @{p.username}
-                    {typeof p.followers === 'number'
-                      ? ` · ${p.followers} ${p.followers === 1 ? 'follower' : 'followers'}`
-                      : ''}
-                  </Text>
-                </View>
-                <Icon n="right" size={u(18)} color={C.text3} />
-              </Pressable>
-            ))
+            people.map((p) => {
+              const joined = fmtJoined(p.joined);
+              return (
+                <Pressable
+                  key={p.id}
+                  style={styles.personRow}
+                  onPress={() =>
+                    router.push(`/(app)/u/${encodeURIComponent(p.username.replace(/^@/, ''))}` as any)
+                  }
+                >
+                  <UserAvatar user={p} size={u(46)} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.pName} numberOfLines={1}>{p.display_name || p.username}</Text>
+                    <Text style={styles.pSub} numberOfLines={1}>
+                      @{p.username}
+                      {p.me ? ' · You' : ''}
+                      {typeof p.followers === 'number'
+                        ? ` · ${p.followers} ${p.followers === 1 ? 'follower' : 'followers'}`
+                        : ''}
+                      {joined ? ` · Joined ${joined}` : ''}
+                    </Text>
+                  </View>
+                  <Icon n="right" size={u(18)} color={C.text3} />
+                </Pressable>
+              );
+            })
           )
         ) : !query.trim() ? (
           <>

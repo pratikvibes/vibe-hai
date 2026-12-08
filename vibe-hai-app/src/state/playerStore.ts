@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { endpoints } from '@/api/endpoints';
-import type { Lyr, T } from '@/api/types';
+import type { AbLoop, Lyr, T } from '@/api/types';
 import { useAppStore } from './appStore';
 
 export type EngineMode = 'stream' | 'iframe';
@@ -38,6 +38,7 @@ let fetchingAuto = false;
 let triedAutoKey = '';
 // index that next() will pick; shared with the native preloader so both always agree (shuffle!)
 let plannedIdx: number | null = null;
+let lastAbJump = 0;
 
 function reportEvent(
   kind: 'finish' | 'skip' | 'part' | 'search' | 'like',
@@ -96,6 +97,7 @@ type PlayerState = {
   offset: number;
   lyricsLoading: boolean;
   streamError: string;
+  ab: AbLoop;
 
   initPlayerState: () => Promise<void>;
   setEngineMode: (m: EngineMode) => void;
@@ -122,6 +124,9 @@ type PlayerState = {
   setAutoplay: (on: boolean) => void;
   setVol: (v: number) => void;
   setOffset: (v: number) => void;
+  setAb: (next: Partial<AbLoop>, jumpIfOutside?: boolean) => void;
+  clearAb: () => void;
+  toggleAb: () => void;
   loadLyrics: (t: T) => Promise<void>;
   fillAutoplay: () => Promise<number>;
   savePositionNow: () => void;
@@ -158,7 +163,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     nowTrack = { t, prev: lastPlayedId, max: startPos, dur: t.duration || 0, played: false };
     loggedHistoryKey = '';
     playedIds.add(t.id);
-    set({ cur: startPos, dur: t.duration || 0, streamError: '' });
+    lastAbJump = 0;
+    set({
+      cur: startPos,
+      dur: t.duration || 0,
+      streamError: '',
+      ab: { start: null, end: null, active: false },
+    });
     get().loadLyrics(t);
     maybeTopUpAutoplay();
     if (native) {
@@ -194,6 +205,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     offset: 0,
     lyricsLoading: false,
     streamError: '',
+    ab: { start: null, end: null, active: false },
 
     initPlayerState: async () => {
       try {
@@ -259,6 +271,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const nextDur = dur && dur > 0 ? dur : state.dur || t?.duration || 0;
       set({ cur, dur: nextDur });
       if (!t) return;
+      const { ab, playing } = state;
+      if (ab.active && ab.start !== null && ab.end !== null && ab.end > ab.start && playing) {
+        const boundEnd = nextDur > 0 ? Math.min(ab.end, nextDur) : ab.end;
+        if (cur >= boundEnd - 0.15 && Date.now() - lastAbJump > 500) {
+          lastAbJump = Date.now();
+          set({ cur: ab.start });
+          activeBridge?.seekTo(ab.start).catch(() => {});
+          return;
+        }
+      }
       if (nowTrack && nowTrack.t.id === t.id) {
         if (state.playing) {
           nowTrack.played = true;
@@ -338,8 +360,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     next: async (auto = false) => {
-      const { repeat, shuffle, queue, idx, inList, autoplay } = get();
+      const { repeat, shuffle, queue, idx, inList, autoplay, ab } = get();
       const curTrack = queue[idx];
+      if (auto && ab.active && ab.start !== null && ab.end !== null && ab.end > ab.start) {
+        lastAbJump = Date.now();
+        await activeBridge?.seekTo(ab.start);
+        await activeBridge?.play();
+        set({ cur: ab.start, playing: true });
+        return;
+      }
       if (auto && repeat === 'one') {
         await activeBridge?.seekTo(0);
         await activeBridge?.play();
@@ -386,9 +415,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     seekTo: async (s) => {
-      const { queue, idx, dur } = get();
+      const { queue, idx, dur, ab } = get();
       if (!queue[idx]) return;
       const clamped = Math.max(0, dur ? Math.min(dur, s) : s);
+      if (ab.active && ab.end !== null && clamped > ab.end + 0.5) {
+        set({ ab: { ...ab, active: false } });
+        useAppStore.getState().say('Section loop paused');
+      }
       set({ cur: clamped });
       await activeBridge?.seekTo(clamped);
     },
@@ -530,6 +563,57 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (t) AsyncStorage.setItem(`vh_off_${t.id}`, String(offset)).catch(() => {});
     },
 
+    setAb: (next, jumpIfOutside = true) => {
+      const { ab, dur, cur } = get();
+      const maxD = dur || Infinity;
+      const start =
+        next.start === undefined
+          ? ab.start
+          : next.start === null
+          ? null
+          : Math.max(0, Math.min(next.start, maxD));
+      const end =
+        next.end === undefined
+          ? ab.end
+          : next.end === null
+          ? null
+          : Math.max(0, Math.min(next.end, maxD));
+      const valid = start !== null && end !== null && end > start;
+      const active = valid ? next.active ?? true : false;
+      const out: AbLoop = { start, end, active };
+      set({ ab: out });
+      if (active) {
+        plannedIdx = null;
+        activeBridge?.invalidatePreload?.();
+      }
+      if (active && jumpIfOutside && start !== null && end !== null && (cur < start || cur >= end)) {
+        lastAbJump = Date.now();
+        set({ cur: start });
+        activeBridge?.seekTo(start).catch(() => {});
+      }
+    },
+
+    clearAb: () => {
+      lastAbJump = 0;
+      set({ ab: { start: null, end: null, active: false } });
+    },
+
+    toggleAb: () => {
+      const { ab, cur } = get();
+      if (ab.start === null || ab.end === null || ab.end <= ab.start) return;
+      const active = !ab.active;
+      set({ ab: { ...ab, active } });
+      if (active) {
+        plannedIdx = null;
+        activeBridge?.invalidatePreload?.();
+        if (cur < ab.start || cur >= ab.end) {
+          lastAbJump = Date.now();
+          set({ cur: ab.start });
+          activeBridge?.seekTo(ab.start).catch(() => {});
+        }
+      }
+    },
+
     loadLyrics: async (t) => {
       set({ lyr: null, lyricsLoading: true });
       let saved: string | null = null;
@@ -553,8 +637,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     peekNext: () => {
-      const { repeat, shuffle, queue, idx, inList } = get();
-      if (!queue.length || repeat === 'one') return null;
+      const { repeat, shuffle, queue, idx, inList, ab } = get();
+      if (!queue.length || repeat === 'one' || ab.active) return null;
       if (shuffle && queue.length > 1) {
         if (plannedIdx === null || plannedIdx === idx || !queue[plannedIdx]) {
           let n = idx;

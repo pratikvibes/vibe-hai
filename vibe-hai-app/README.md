@@ -16,7 +16,7 @@ Copy `.env.example` to `.env` and point `EXPO_PUBLIC_API_URL` at your production
 ```bash
 cp .env.example .env
 # Edit .env:
-# EXPO_PUBLIC_API_URL=https://your-vibe-hai-domain.vercel.app
+# EXPO_PUBLIC_API_URL=https://vibehai.us.ci
 ```
 
 You can also override the server URL inside the app via **Login / Sign up -> Server URL** or **Settings -> Server URL**.

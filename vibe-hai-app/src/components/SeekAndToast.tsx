@@ -1,15 +1,17 @@
 import React, { useRef, useState } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
-import { fmt } from '@/api/types';
+import { fmt, type AbLoop } from '@/api/types';
 import { C, FONT, u } from '@/theme/tokens';
 
 export function SeekBar({
   cur,
   dur,
+  ab,
   onSeek,
 }: {
   cur: number;
   dur: number;
+  ab?: AbLoop;
   onSeek: (seconds: number) => void;
 }) {
   const [width, setWidth] = useState(1);
@@ -18,6 +20,9 @@ export function SeekBar({
   widthRef.current = width;
 
   const pct = dur > 0 ? Math.min(1, Math.max(0, (dragging ?? cur) / dur)) : 0;
+  const hasRange = !!(dur > 0 && ab && ab.start !== null && ab.end !== null && ab.end > ab.start);
+  const sPct = hasRange && ab?.start !== null ? Math.max(0, Math.min(100, (ab.start / dur) * 100)) : 0;
+  const ePct = hasRange && ab?.end !== null ? Math.max(0, Math.min(100, (ab.end / dur) * 100)) : 0;
 
   const pan = useRef(
     PanResponder.create({
@@ -54,10 +59,52 @@ export function SeekBar({
         onLayout={(e) => setWidth(Math.max(1, e.nativeEvent.layout.width))}
         {...pan.panHandlers}
       >
+        {dragging !== null && dur > 0 && (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.tip,
+              {
+                left: Math.min(Math.max(0, pct * width - u(22)), Math.max(0, width - u(44))),
+              },
+            ]}
+          >
+            <Text style={styles.tipTxt}>{fmt(dragging)}</Text>
+          </View>
+        )}
         <View style={styles.track}>
+          {hasRange && (
+            <View
+              style={[
+                styles.abRange,
+                ab?.active && styles.abRangeOn,
+                { left: `${sPct}%`, width: `${Math.max(0.8, ePct - sPct)}%` },
+              ]}
+            />
+          )}
           <View style={[styles.fill, { width: `${pct * 100}%` }]} />
         </View>
-        <View style={[styles.thumb, { left: `${pct * 100}%` }]} />
+        {dur > 0 && ab?.start !== null && ab?.start !== undefined && (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.abPin,
+              ab.active && styles.abPinOn,
+              { left: `${Math.max(0, Math.min(100, (ab.start / dur) * 100))}%` },
+            ]}
+          />
+        )}
+        {dur > 0 && ab?.end !== null && ab?.end !== undefined && (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.abPin,
+              ab.active && styles.abPinOn,
+              { left: `${Math.max(0, Math.min(100, (ab.end / dur) * 100))}%` },
+            ]}
+          />
+        )}
+        <View style={[styles.thumb, dragging !== null && styles.thumbBig, { left: `${pct * 100}%` }]} />
       </View>
       <View style={styles.times}>
         <Text style={styles.time}>{fmt(dragging ?? cur)}</Text>
@@ -101,6 +148,27 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     backgroundColor: C.bg4,
     overflow: 'hidden',
+    position: 'relative',
+  },
+  abRange: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(200, 255, 61, 0.25)',
+  },
+  abRangeOn: {
+    backgroundColor: 'rgba(200, 255, 61, 0.45)',
+  },
+  abPin: {
+    position: 'absolute',
+    width: 2.5,
+    height: u(10),
+    borderRadius: 2,
+    backgroundColor: C.text2,
+    marginLeft: -1.25,
+  },
+  abPinOn: {
+    backgroundColor: C.accent,
   },
   fill: {
     height: '100%',
@@ -113,6 +181,28 @@ const styles = StyleSheet.create({
     borderRadius: u(6),
     backgroundColor: C.text,
     marginLeft: -u(6),
+  },
+  thumbBig: {
+    width: u(15),
+    height: u(15),
+    borderRadius: u(7.5),
+    marginLeft: -u(7.5),
+  },
+  tip: {
+    position: 'absolute',
+    bottom: u(26),
+    width: u(44),
+    alignItems: 'center',
+    backgroundColor: C.bg4,
+    borderWidth: 1,
+    borderColor: C.line,
+    borderRadius: u(6),
+    paddingVertical: u(2),
+  },
+  tipTxt: {
+    color: C.text,
+    fontFamily: FONT.bold,
+    fontSize: u(11),
   },
   times: {
     flexDirection: 'row',

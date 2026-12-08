@@ -72,7 +72,7 @@ export async function setupTrackPlayer(): Promise<boolean> {
           Capability.SkipToPrevious,
           Capability.SeekTo,
         ],
-        progressUpdateEventInterval: 1,
+        progressUpdateEventInterval: 0.5,
       });
       initialized = true;
       return true;

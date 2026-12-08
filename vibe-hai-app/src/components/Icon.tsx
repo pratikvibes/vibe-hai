@@ -262,6 +262,28 @@ export default function Icon({ n, size = 20, solid = false, color = C.text }: Pr
             <Path d="M5 17l5-4.5 3.5 3L16 13l4 4" fill="none" stroke={stroke} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
           </>
         );
+      case 'abloop':
+        return (
+          <>
+            <Path d="M4 5.5v13M20 5.5v13" fill="none" stroke={stroke} strokeWidth={sw} strokeLinecap="round" />
+            <Path d="M8 9.5h7.5M13.5 7.5l2 2-2 2" fill="none" stroke={stroke} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
+            <Path d="M16 14.5H8.5M10.5 12.5l-2 2 2 2" fill="none" stroke={stroke} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
+          </>
+        );
+      case 'help':
+        return (
+          <>
+            <Circle cx="12" cy="12" r="9" fill="none" stroke={stroke} strokeWidth={sw} />
+            <Path d="M9.4 9.2a2.7 2.7 0 015.2.9c0 1.8-2.6 2.2-2.6 3.9M12 17.4h.01" fill="none" stroke={stroke} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
+          </>
+        );
+      case 'mail':
+        return (
+          <>
+            <Rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke={stroke} strokeWidth={sw} />
+            <Path d="M3 7l9 6 9-6" fill="none" stroke={stroke} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
+          </>
+        );
       default:
         return <Circle cx="12" cy="12" r="4" stroke={stroke} strokeWidth={sw} />;
     }

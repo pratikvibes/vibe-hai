@@ -293,6 +293,9 @@ export default function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
               <Link href="/about" asChild>
                 <Pressable><Text style={styles.legalTxt}>About</Text></Pressable>
               </Link>
+              <Link href="/help" asChild>
+                <Pressable><Text style={styles.legalTxt}>Help &amp; Contact</Text></Pressable>
+              </Link>
               <Link href="/privacy" asChild>
                 <Pressable><Text style={styles.legalTxt}>Privacy</Text></Pressable>
               </Link>

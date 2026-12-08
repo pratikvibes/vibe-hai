@@ -46,7 +46,7 @@ export default function PlaylistDetailScreen() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [collabName, setCollabName] = useState('');
   const [collabBusy, setCollabBusy] = useState(false);
-  const [apiBase, setApiBase] = useState('https://vibehai.vercel.app');
+  const [apiBase, setApiBase] = useState('https://vibehai.us.ci');
 
   useEffect(() => {
     getApiBase().then(setApiBase);

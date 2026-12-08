@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   PanResponder,
@@ -11,7 +11,9 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import Icon from '@/components/Icon';
 import CdPlayer from '@/components/CdPlayer';
+import AbLoopSheet from '@/components/AbLoopSheet';
 import { SeekBar } from '@/components/SeekAndToast';
+import { fmt } from '@/api/types';
 import { useAppStore } from '@/state/appStore';
 import { usePlayerStore } from '@/state/playerStore';
 import { C, FONT, u } from '@/theme/tokens';
@@ -26,6 +28,7 @@ export default function NowPlayingScreen() {
   const shuffle = usePlayerStore((s) => s.shuffle);
   const repeat = usePlayerStore((s) => s.repeat);
   const streamError = usePlayerStore((s) => s.streamError);
+  const ab = usePlayerStore((s) => s.ab);
 
   const toggle = usePlayerStore((s) => s.toggle);
   const prev = usePlayerStore((s) => s.prev);
@@ -33,6 +36,11 @@ export default function NowPlayingScreen() {
   const seekTo = usePlayerStore((s) => s.seekTo);
   const setShuffle = usePlayerStore((s) => s.setShuffle);
   const cycleRepeat = usePlayerStore((s) => s.cycleRepeat);
+  const setAb = usePlayerStore((s) => s.setAb);
+  const clearAb = usePlayerStore((s) => s.clearAb);
+  const toggleAb = usePlayerStore((s) => s.toggleAb);
+
+  const [abOpen, setAbOpen] = useState(false);
 
   const likes = useAppStore((s) => s.likes);
   const toggleLike = useAppStore((s) => s.toggleLike);
@@ -41,6 +49,12 @@ export default function NowPlayingScreen() {
 
   const track = queue[idx];
   const liked = track ? likes.some((l) => l.id === track.id) : false;
+  const abLabel =
+    ab.active && ab.start !== null && ab.end !== null
+      ? `${fmt(ab.start)}–${fmt(ab.end)}`
+      : ab.start !== null
+      ? `From ${fmt(ab.start)}`
+      : 'Loop A–B';
 
   const dismiss = () => {
     if (router.canGoBack()) router.back();
@@ -114,7 +128,7 @@ export default function NowPlayingScreen() {
       </View>
 
       <View style={styles.seekBox}>
-        <SeekBar cur={cur} dur={dur} onSeek={seekTo} />
+        <SeekBar cur={cur} dur={dur} ab={ab} onSeek={seekTo} />
       </View>
 
       <View style={styles.controls}>
@@ -149,11 +163,35 @@ export default function NowPlayingScreen() {
           <Text style={styles.footTxt}>Lyrics</Text>
         </Pressable>
 
+        <Pressable
+          style={styles.footBtn}
+          onPress={() => track && setAbOpen(true)}
+          disabled={!track}
+        >
+          <Icon n="abloop" size={u(20)} color={ab.active ? C.accent : C.text2} />
+          <Text style={[styles.footTxt, ab.active && { color: C.accent }]}>{abLabel}</Text>
+        </Pressable>
+
         <Pressable style={styles.footBtn} onPress={() => router.push('/(app)/queue')}>
           <Icon n="queue" size={u(20)} color={C.text2} />
           <Text style={styles.footTxt}>Queue</Text>
         </Pressable>
       </View>
+
+      {track && (
+        <AbLoopSheet
+          visible={abOpen}
+          ab={ab}
+          cur={cur}
+          dur={dur}
+          title={track.title}
+          onSetAb={setAb}
+          onClearAb={clearAb}
+          onToggleAb={toggleAb}
+          onSeekTo={seekTo}
+          onClose={() => setAbOpen(false)}
+        />
+      )}
     </View>
   );
 }

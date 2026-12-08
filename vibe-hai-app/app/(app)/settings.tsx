@@ -14,6 +14,7 @@ import { router } from 'expo-router';
 import Icon from '@/components/Icon';
 import { UserAvatar } from '@/components/Cover';
 import { endpoints } from '@/api/endpoints';
+import { fmtJoined } from '@/api/types';
 import { getApiBase, getAppVersion, setApiBase } from '@/api/client';
 import { openBatterySettings } from '@/native/backgroundPrompt';
 import { useAppStore } from '@/state/appStore';
@@ -132,7 +133,12 @@ export default function SettingsScreen() {
 
       {/* Profile card */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Profile</Text>
+        <View style={styles.setRow}>
+          <Text style={styles.cardTitle}>Profile</Text>
+          {!!fmtJoined(user?.joined) && (
+            <Text style={[styles.rowSub, { marginLeft: 'auto' }]}>Joined {fmtJoined(user?.joined)}</Text>
+          )}
+        </View>
         <View style={styles.avRow}>
           <Pressable onPress={pickAvatar}>
             <UserAvatar user={{ username: uname, display_name: name, avatar }} size={u(64)} />
@@ -326,7 +332,12 @@ export default function SettingsScreen() {
         </View>
       </View>
 
-      {/* Info link */}
+      {/* Info links */}
+      <Pressable style={styles.linkRow} onPress={() => router.push('/(app)/help')}>
+        <Icon n="help" size={u(18)} color={C.text2} />
+        <Text style={styles.linkRowTxt}>Help &amp; Contact</Text>
+        <Icon n="right" size={u(18)} color={C.text3} />
+      </Pressable>
       <Pressable style={styles.linkRow} onPress={() => router.push('/(app)/info/about' as any)}>
         <Icon n="info" size={u(18)} color={C.text2} />
         <Text style={styles.linkRowTxt}>About Vibe Hai</Text>

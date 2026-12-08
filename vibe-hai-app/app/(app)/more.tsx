@@ -24,6 +24,7 @@ export default function MoreScreen() {
     { label: 'Lyrics', icon: 'lyrics', onPress: () => router.push('/(app)/lyrics') },
     { label: 'Downloads', icon: 'mp3', onPress: () => setDownloadsOpen(true) },
     { label: 'Settings', icon: 'gear', onPress: () => router.push('/(app)/settings') },
+    { label: 'Help & Contact', icon: 'help', onPress: () => router.push('/(app)/help') },
     { label: 'About', icon: 'info', onPress: () => router.push('/(app)/info/about' as any) },
   ];
 

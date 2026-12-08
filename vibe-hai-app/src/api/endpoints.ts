@@ -134,4 +134,7 @@ export const endpoints = {
     tags: boolean;
     fallback: boolean;
   }) => api<{ ok?: boolean; url?: string; expiresIn?: number; code?: string }>('/api/download/ticket', 'POST', body),
+
+  contact: (body: { topic: string; name: string; email: string; message: string; website?: string }) =>
+    api<{ ok?: boolean; id?: string | null }>('/api/contact', 'POST', body),
 };
