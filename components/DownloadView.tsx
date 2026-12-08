@@ -248,7 +248,7 @@ export default function DownloadView() {
         <div className="dp-cta center">{dlBtn('dp-btn light')}</div>
       </section>
 
-      <footer className="dp-foot"><Link href="/about">About</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><span>&copy; Vibe Hai</span></footer>
+      <footer className="dp-foot"><Link href="/about">About</Link><Link href="/help">Help &amp; Contact</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><span>&copy; Vibe Hai</span></footer>
 
       <div className={'dp-sticky' + (stick ? ' on' : '')} aria-hidden={!stick}>{dlBtn('dp-btn main')}</div>
       {toast && <div className="dp-toast" role="status" key={toast}>{toast}</div>}

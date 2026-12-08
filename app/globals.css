@@ -779,7 +779,7 @@ kbd{display:inline-block;min-width:28px;padding:3px 8px;border:1.5px solid var(-
 }
 @media (min-width:1024px) and (max-height:740px){
   .auth2-eq,.auth2-list{display:none}
-  .auth2-links{display:none}.auth2-col .sub{display:none}
+  .auth2-col .sub{display:none}
 }
 
 /* ---------- right panel: no sideways scrolling, long words wrap ---------- */
@@ -989,7 +989,7 @@ html:has(.auth2){zoom:1}                        /* the 0.9 zoom above made every
 }
 @media (min-width:1024px) and (max-height:800px){
   .auth2-eq,.auth2-list{display:none}
-  .auth2-links{display:none}.auth2-col .sub{display:none}
+  .auth2-col .sub{display:none}
 }
 
 /* ---------- lyrics: tap-a-line sync ---------- */
@@ -1376,4 +1376,48 @@ body.is-sorting{-webkit-user-select:none;user-select:none}
 .ab-meta{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);font-variant-numeric:tabular-nums}
 .ab-meta span:first-child{color:var(--accent);font-weight:600}
 @media (pointer:coarse){.ab-nudge,.ab-stamp{min-height:38px}.ab-in{height:44px;font-size:16px}}
+
+/* ---------- unified Help & Contact page (/help, /contact) ---------- */
+.help{min-height:100dvh;max-width:980px;margin:0 auto;padding:calc(var(--st) + 18px) clamp(16px,4vw,32px) calc(var(--sb) + 48px);display:grid;gap:28px;align-content:start}
+.help-bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.help-nav{display:flex;align-items:center;gap:8px}
+.help-hero{display:grid;gap:8px;max-width:58ch}
+.help-hero .title{margin:0}
+.help-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:clamp(20px,3vw,36px);align-items:start}
+.help-faq{display:grid;gap:14px}
+.help-faq .sec{margin:0}
+.help-qs{display:grid;gap:10px}
+.help-qs details{border:1px solid var(--line);border-radius:12px;background:var(--bg-1);padding:13px 16px;transition:border-color var(--d-fast)}
+.help-qs details[open]{border-color:var(--line-strong);background:var(--bg-2)}
+.help-qs summary{cursor:pointer;font:600 15px/1.35 var(--fd);list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.help-qs summary::-webkit-details-marker{display:none}
+.help-qs summary::after{content:"+";color:var(--text-3);font:600 18px/1 var(--fd);flex:none}
+.help-qs details[open] summary::after{content:"\2212";color:var(--accent)}
+.help-qs details p{color:var(--text-2);font-size:14px;line-height:1.55;margin-top:10px}
+.help-links-card{padding:16px;border-radius:var(--r-md);background:var(--bg-1);border:1px solid var(--line);display:grid;gap:10px}
+.help-links-card b{font:600 14px var(--fd);color:var(--text-2)}
+.help-quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.help-quick a{display:flex;align-items:center;gap:8px;min-height:40px;padding:6px 10px;border-radius:var(--r-sm);background:var(--bg-2);font:600 13.5px var(--fd);color:var(--text);transition:background var(--d-fast)}
+.help-quick a:hover{background:var(--bg-3)}
+.help-quick a svg{color:var(--accent);flex:none}
+.help-card{background:var(--bg-2);border:1px solid var(--line);border-radius:var(--r-md);padding:clamp(18px,3vw,26px);display:grid;gap:18px}
+.help-card-h{display:flex;align-items:center;gap:14px}
+.help-ic{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:var(--grad-v);color:var(--accent-ink);flex:none}
+.help-card-h h2{font:700 20px/1.2 var(--fd)}
+.help-form{display:grid;gap:14px}
+.help-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.field textarea{width:100%;min-height:124px;resize:vertical;border:1.5px solid var(--line-strong);border-radius:12px;background:var(--bg-1);padding:12px 14px;font-size:15px;line-height:1.5;outline:0;transition:border-color var(--d-base),box-shadow var(--d-base)}
+.field textarea:hover{border-color:var(--text-2)}
+.field textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(244,86,106,.18)}
+.help-sent{display:grid;justify-items:center;text-align:center;gap:10px;padding:24px 8px}
+.help-sent-ic{color:var(--accent)}
+.help-sent h3{font:700 20px var(--fd)}
+.help-sent-act{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:8px}
+.help-foot{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;padding-top:18px;border-top:1px solid var(--line);color:var(--text-3);font-size:13px}
+.help-foot a:hover{color:var(--text)}
+.help-foot span{margin-left:auto}
+@media (max-width:799.98px){
+  .help-grid{grid-template-columns:1fr}
+  .help-row{grid-template-columns:1fr}
+}
 

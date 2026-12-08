@@ -5,6 +5,7 @@ import Settings from '@/components/Settings';
 import { useApp } from '@/components/AppProvider';
 
 const LINKS = [
+  { href: '/help', label: 'Help & Contact', icon: 'help' },
   { href: '/shortcuts', label: 'Keyboard shortcuts', icon: 'keys' },
   { href: '/download', label: 'Get the app', icon: 'download' },
   { href: '/info/about', label: 'About', icon: 'info' },

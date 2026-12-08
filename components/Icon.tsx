@@ -55,6 +55,8 @@ const P: Record<string, ReactNode> = {
   zip: <><rect x="4" y="4" width="16" height="16" rx="2.5" /><path d="M9 4v2.5M9 9.5V11M9 14v1.5M9 18v2" /><path d="M14.5 10.5v5.5m0 0l-2-2m2 2l2-2" /></>,
   phone: <><rect x="7" y="3" width="10" height="18" rx="2.4" /><path d="M11 18h2" /></>,
   image: <><rect x="4" y="5" width="16" height="14" rx="1.5" /><circle cx="9" cy="10" r="1.6" /><path d="M5 17l5-4.5 3.5 3L16 13l4 4" /></>,
+  help: <><circle cx="12" cy="12" r="9" /><path d="M9.4 9.2a2.7 2.7 0 015.2.9c0 1.8-2.6 2.2-2.6 3.9M12 17.4h.01" /></>,
+  mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /></>,
 };
 
 export default function Icon({ n, size = 20, solid = false }: { n: string; size?: number; solid?: boolean }) {

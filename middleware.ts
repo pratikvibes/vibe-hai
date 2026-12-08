@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 /* Presence check only: the real validation stays in /api/auth/me. */
-const OPEN = ['/login', '/signup', '/about', '/download', '/privacy', '/terms'];
+const OPEN = ['/login', '/signup', '/about', '/download', '/privacy', '/terms', '/help', '/contact'];
 
 export function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
