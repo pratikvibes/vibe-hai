@@ -7,6 +7,7 @@ import Logo from '@/components/Logo';
 import '../../guest/guest.css';
 import { coverStyle, coverUrl, coverInitial } from '@/lib/cover';
 import { fmt, totalSecs } from '@/lib/types';
+import { buildPageMetadata } from '@/lib/seo';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,9 +19,13 @@ async function load(slug: string) {
 }
 
 export async function generateMetadata({ params }: any): Promise<Metadata> {
-  const d = await load(params.slug); if (!d) return { title: 'Playlist not found · Vibe Hai' };
+  const d = await load(params.slug); if (!d) return { title: 'Playlist not found' };
   const by = d.p.display_name || d.p.username, desc = `Playlist by ${by} \u00b7 ${d.tracks.length} songs on Vibe Hai`;
-  return { title: `${d.p.name} · Vibe Hai`, description: desc, openGraph: { title: d.p.name, description: desc } };
+  return buildPageMetadata({
+    title: d.p.name,
+    description: desc,
+    path: `/p/${encodeURIComponent(params.slug)}`,
+  });
 }
 
 /* Public share page: readable without an account. Playing happens inside the app. */

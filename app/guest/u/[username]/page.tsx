@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import { sql } from '@/lib/db';
 import Logo from '@/components/Logo';
 import { coverStyle, coverUrl, coverInitial, gradientFor } from '@/lib/cover';
+import { buildPageMetadata } from '@/lib/seo';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,8 +20,13 @@ async function load(name: string) {
 }
 
 export async function generateMetadata({ params }: any): Promise<Metadata> {
-  const d = await load(decodeURIComponent(params.username)); if (!d) return { title: 'User not found · Vibe Hai' };
-  return { title: `${d.u.display_name || d.u.username} · Vibe Hai` };
+  const d = await load(decodeURIComponent(params.username)); if (!d) return { title: 'User not found' };
+  const name = d.u.display_name || d.u.username;
+  return buildPageMetadata({
+    title: name,
+    description: `@${d.u.username} on Vibe Hai · ${d.c.followers} followers · ${d.playlists.length} public playlists.`,
+    path: `/u/${encodeURIComponent(d.u.username)}`,
+  });
 }
 
 /* Logged-out view of a profile: name, counts and PUBLIC playlists. Following or playing asks for an account. */

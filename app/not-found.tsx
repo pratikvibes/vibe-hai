@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import Logo from '@/components/Logo';
-export const metadata: Metadata = { title: 'Not found · Vibe Hai' };
+export const metadata: Metadata = { title: 'Not found', robots: { index: false, follow: false } };
 
 export default function NotFound() {
   return (

@@ -5,6 +5,7 @@ import { sql } from '@/lib/db';
 import Logo from '@/components/Logo';
 import { coverStyle, coverUrl, coverInitial } from '@/lib/cover';
 import { fmt, totalSecs } from '@/lib/types';
+import { buildPageMetadata } from '@/lib/seo';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,9 +20,13 @@ async function load(rawId: string) {
 }
 
 export async function generateMetadata({ params }: any): Promise<Metadata> {
-  const d = await load(params.id); if (!d) return { title: 'Playlist not found · Vibe Hai' };
+  const d = await load(params.id); if (!d) return { title: 'Playlist not found' };
   const by = d.p.display_name || d.p.username;
-  return { title: `${d.p.name} · Vibe Hai`, description: `Playlist by ${by} \u00b7 ${d.tracks.length} songs on Vibe Hai` };
+  return buildPageMetadata({
+    title: d.p.name,
+    description: `Playlist by ${by} \u00b7 ${d.tracks.length} songs on Vibe Hai`,
+    path: `/playlist/${d.p.id}`,
+  });
 }
 
 /* Logged-out view of a PUBLIC playlist: everything is readable, tapping a song asks for an account. */

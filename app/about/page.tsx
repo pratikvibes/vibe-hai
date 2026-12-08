@@ -1,6 +1,12 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
-export const metadata: Metadata = { title: 'About · Vibe Hai' };
+import { buildPageMetadata } from '@/lib/seo';
+
+export const metadata: Metadata = buildPageMetadata({
+  title: 'About',
+  description: 'Learn about Vibe Hai: fast song search, smart autoplay queues, synced lyrics, playlists, and Wrapped.',
+  path: '/about',
+});
 export default function Page() {
   return (
     <main className="sys legal">

@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
 import HelpView from '@/components/HelpView';
+import { buildPageMetadata } from '@/lib/seo';
 
-export const metadata: Metadata = {
-  title: 'Help & Contact · Vibe Hai',
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Help & Contact',
   description: 'Get answers to common questions or send a message to Vibe Hai.',
-};
+  path: '/help',
+});
 
 export default function Page() {
   return <HelpView />;
