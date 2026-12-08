@@ -38,7 +38,10 @@
               "scheme": "vibehai"
             }
           ],
-          "category": ["BROWSABLE", "DEFAULT"]
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
         }
       ]
     },
@@ -56,6 +59,15 @@
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "router": {
+        "origin": false
+      },
+      "eas": {
+        "projectId": "c410315a-4c83-4ac0-a7c8-1ebcd778ca90"
+      }
+    },
+    "owner": "pratikvibess-team"
   }
 }

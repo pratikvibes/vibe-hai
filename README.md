@@ -41,6 +41,10 @@ git push
 
 Vercel redeploys on every push.
 
+## Updating the Android app
+
+The APK is not rebuilt by `git push`. After changing `vibe-hai-app/`, follow the step-by-step guide in [`vibe-hai-app/README.md`](vibe-hai-app/README.md#5-release-a-new-apk-after-changing-this-folder) (bump version, `eas build`, upload APK, update `NEXT_PUBLIC_APK_*` on Vercel, redeploy).
+
 ## Look and feel (v2 "Midnight Vinyl")
 
 - Cool near-black surfaces, warm off-white text, one signal colour: `--accent` (#C8FF3D) at the top of `app/globals.css`. Change it to recolour everything.
