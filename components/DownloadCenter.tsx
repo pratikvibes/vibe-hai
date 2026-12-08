@@ -629,11 +629,9 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
 
             <p className="dl-footnote">
               {workerConfigured
-                ? scrapersEnabled
-                  ? 'Converter scraping + high-speed server MP3 conversion active.'
-                  : 'High-speed server MP3 conversion active.'
+                ? 'Fast multi-source MP3 download active (with Render worker backup).'
                 : scrapersEnabled
-                  ? 'Converter-first MP3 resolution active — playback continues uninterrupted.'
+                  ? 'Fast multi-source MP3 download active — playback continues uninterrupted.'
                   : 'Built-in browser MP3 encoder active — playback continues uninterrupted.'}
             </p>
           </section>

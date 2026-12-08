@@ -33,13 +33,13 @@ export class DownloadError extends Error {
 export function mapDownloadError(code?: string, serverMessage?: string): string {
   switch (code) {
     case 'rate_limited':
-      return 'Converter sites slowed down our server temporarily. Retrying shortly...';
+      return 'Download server is busy right now. Retrying shortly...';
     case 'busy':
       return 'Server is busy converting other songs. Please wait a moment.';
     case 'timeout':
       return 'Conversion took too long. Try again.';
     case 'converter_failed':
-      return 'Could not extract MP3 from y2mate.gs, mp3convert.org, or youtubemp3free.com.';
+      return 'Could not download MP3 from primary API or Render backup worker.';
     case 'worker_unconfigured':
       return 'MP3 download server is not configured.';
     default:
@@ -49,6 +49,9 @@ export function mapDownloadError(code?: string, serverMessage?: string): string 
 
 export function formatSourceName(source?: string | null): string {
   if (!source) return '';
+  if (source.startsWith('primary:')) {
+    return source.slice('primary:'.length) || 'Vibe Download';
+  }
   const low = source.toLowerCase();
   if (low.startsWith('converter:')) {
     const [, site, mode] = low.split(':');
@@ -169,9 +172,27 @@ async function fetchCoverBytes(id: string, signal: AbortSignal): Promise<ArrayBu
   }
 }
 
+function stripLeadingId3v2(mp3Buffer: ArrayBuffer): ArrayBuffer {
+  const bytes = new Uint8Array(mp3Buffer);
+  if (bytes.length < 10) return mp3Buffer;
+  if (bytes[0] !== 0x49 || bytes[1] !== 0x44 || bytes[2] !== 0x33) return mp3Buffer;
+  const tagSize =
+    ((bytes[6] & 0x7f) << 21) |
+    ((bytes[7] & 0x7f) << 14) |
+    ((bytes[8] & 0x7f) << 7) |
+    (bytes[9] & 0x7f);
+  const footer = (bytes[5] & 0x10) !== 0 ? 10 : 0;
+  const start = 10 + tagSize + footer;
+  if (start > 0 && start < bytes.length - 128) {
+    return mp3Buffer.slice(start);
+  }
+  return mp3Buffer;
+}
+
 function attachId3Tags(mp3Buffer: ArrayBuffer, track: T, coverBytes: ArrayBuffer | null): Blob {
   try {
-    const writer = new ID3Writer(mp3Buffer);
+    const clean = stripLeadingId3v2(mp3Buffer);
+    const writer = new ID3Writer(clean);
     if (track.title) writer.setFrame('TIT2', track.title);
     if (track.artist) writer.setFrame('TPE1', [track.artist]);
     writer.setFrame('TALB', 'Vibe Hai');
@@ -189,13 +210,13 @@ function attachId3Tags(mp3Buffer: ArrayBuffer, track: T, coverBytes: ArrayBuffer
   }
 }
 
-async function requestSignedUrl(
+async function requestSignedTicket(
   track: T,
   bitrate: Bitrate,
   embedTags: boolean,
   fallback: boolean,
   signal: AbortSignal,
-): Promise<string> {
+): Promise<{ url: string; fallbackUrl?: string | null; provider?: string }> {
   const res = await fetch('/api/download/ticket', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -224,7 +245,11 @@ async function requestSignedUrl(
   if (!data?.url) {
     throw new DownloadError('Could not obtain download ticket.', { code: 'unknown' });
   }
-  return data.url;
+  return {
+    url: data.url,
+    fallbackUrl: data.fallbackUrl || null,
+    provider: data.provider,
+  };
 }
 
 const TRANSIENT_CODES = new Set(['busy', 'rate_limited', 'timeout']);
@@ -246,67 +271,104 @@ export async function fetchTrackMp3Blob(
   const useFallback = !!options?.fallback;
   onProgress(4, 'resolving');
 
+  const ticket = await requestSignedTicket(track, bitrate, embedTags, useFallback, signal);
+  const candidates: { url: string; isPrimary: boolean }[] = [
+    { url: ticket.url, isPrimary: ticket.provider !== 'secondary' },
+  ];
+  if (ticket.fallbackUrl && ticket.fallbackUrl !== ticket.url) {
+    candidates.push({ url: ticket.fallbackUrl, isPrimary: false });
+  }
+
   let res: Response | null = null;
+  let usedPrimary = false;
   let lastErr: DownloadError | null = null;
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const workerUrl = await requestSignedUrl(track, bitrate, embedTags, useFallback, signal);
+  for (let cIdx = 0; cIdx < candidates.length; cIdx++) {
+    const candidate = candidates[cIdx];
+    const hasNextCandidate = cIdx + 1 < candidates.length;
+    const maxAttempts = hasNextCandidate ? 1 : 2;
 
-    const resolveStart = Date.now();
-    const resolveTimer = setInterval(() => {
-      if (signal.aborted) return;
-      const elapsed = Date.now() - resolveStart;
-      const pct = Math.min(24, 4 + Math.round((1 - Math.exp(-elapsed / 6000)) * 20));
-      onProgress(pct, 'resolving');
-    }, 350);
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const resolveStart = Date.now();
+      const resolveTimer = setInterval(() => {
+        if (signal.aborted) return;
+        const elapsed = Date.now() - resolveStart;
+        const pct = Math.min(24, 4 + Math.round((1 - Math.exp(-elapsed / 6000)) * 20));
+        onProgress(pct, 'resolving');
+      }, 350);
 
-    try {
-      res = await fetch(workerUrl, { signal });
-    } catch (err: any) {
-      clearInterval(resolveTimer);
-      if (err?.name === 'AbortError') throw err;
-      const netErr = new DownloadError('Could not reach the download server. Try again.', {
-        code: 'timeout',
-        retryAfter: 3,
+      let fetched: Response | null = null;
+      try {
+        const reqUrl =
+          attempt > 0 && !candidate.isPrimary
+            ? (await requestSignedTicket(track, bitrate, embedTags, true, signal)).url
+            : candidate.url;
+        fetched = await fetch(reqUrl, { signal });
+      } catch (err: any) {
+        clearInterval(resolveTimer);
+        if (err?.name === 'AbortError') throw err;
+        lastErr = new DownloadError('Could not reach the download server. Try again.', {
+          code: 'timeout',
+          retryAfter: 3,
+        });
+        if (attempt + 1 < maxAttempts) {
+          await sleepAbortable(3000, signal);
+          continue;
+        }
+        break;
+      } finally {
+        clearInterval(resolveTimer);
+      }
+
+      const ct = (fetched.headers.get('content-type') || '').toLowerCase();
+      const isJsonOrHtml = ct.includes('application/json') || ct.includes('text/html');
+
+      if (fetched.ok && !isJsonOrHtml) {
+        res = fetched;
+        usedPrimary = candidate.isPrimary;
+        break;
+      }
+
+      const errBody = await fetched.json().catch(() => null);
+      const code =
+        errBody?.code || (fetched.status === 429 ? 'rate_limited' : fetched.status === 503 ? 'busy' : 'converter_failed');
+      const errObj = new DownloadError(mapDownloadError(code, errBody?.message || errBody?.error), {
+        code,
+        canFallback: !!errBody?.canFallback,
+        retryAfter: Number(errBody?.retryAfter) || undefined,
+        detail: errBody?.detail,
       });
-      if (attempt === 0) {
-        lastErr = netErr;
-        await sleepAbortable(3000, signal);
+      lastErr = errObj;
+
+      if (attempt + 1 < maxAttempts && TRANSIENT_CODES.has(code)) {
+        const waitSec = Math.min(12, Math.max(2, errObj.retryAfter || (code === 'busy' ? 5 : 3)));
+        onProgress(6, 'resolving');
+        await sleepAbortable(waitSec * 1000, signal);
         continue;
       }
-      throw netErr;
-    } finally {
-      clearInterval(resolveTimer);
+      break;
     }
 
-    if (res.ok) break;
-
-    const errBody = await res.json().catch(() => null);
-    const code = errBody?.code || (res.status === 429 ? 'rate_limited' : res.status === 503 ? 'busy' : 'converter_failed');
-    const errObj = new DownloadError(mapDownloadError(code, errBody?.message || errBody?.error), {
-      code,
-      canFallback: !!errBody?.canFallback,
-      retryAfter: Number(errBody?.retryAfter) || undefined,
-      detail: errBody?.detail,
-    });
-
-    if (attempt === 0 && TRANSIENT_CODES.has(code)) {
-      lastErr = errObj;
-      const waitSec = Math.min(12, Math.max(2, errObj.retryAfter || (code === 'busy' ? 5 : 3)));
-      onProgress(6, 'resolving');
-      await sleepAbortable(waitSec * 1000, signal);
-      continue;
-    }
-    throw errObj;
+    if (res) break;
+    // Automatically move to secondary Render worker if primary failed
+    if (hasNextCandidate) onProgress(8, 'resolving');
   }
 
   if (!res || !res.ok) {
-    throw lastErr || new DownloadError('Could not extract MP3 from converter sites.', { code: 'converter_failed' });
+    throw lastErr || new DownloadError('Could not download MP3 from primary API or Render backup worker.', { code: 'converter_failed' });
   }
 
-  const dlMode = (res.headers.get('X-Download-Mode') === 'worker' ? 'worker' : 'fallback') as 'worker' | 'fallback';
-  const audioFormat = res.headers.get('X-Audio-Format') || (dlMode === 'worker' ? 'mp3' : 'raw');
-  const matchedSource = res.headers.get('X-Source') || undefined;
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const primarySrc = res.headers.get('X-Download-Source');
+  const isMp3Stream =
+    usedPrimary ||
+    res.headers.get('X-Download-Mode') === 'worker' ||
+    res.headers.get('X-Audio-Format') === 'mp3' ||
+    contentType.includes('audio/mpeg') ||
+    !!primarySrc;
+  const dlMode = (isMp3Stream ? 'worker' : 'fallback') as 'worker' | 'fallback';
+  const audioFormat = res.headers.get('X-Audio-Format') || (isMp3Stream ? 'mp3' : 'raw');
+  const matchedSource = primarySrc ? `primary:${primarySrc}` : res.headers.get('X-Source') || undefined;
   const matchedTitle = res.headers.get('X-Matched-Title') || undefined;
   const contentLen = Number(res.headers.get('content-length')) || 0;
   const estTotal = estimateBytes(track.duration, bitrate);
@@ -347,15 +409,15 @@ export async function fetchTrackMp3Blob(
     pos += c.byteLength;
   }
 
-  // Worker already delivers single-pass MP3 with ID3v2.3 + square cover when tags=1;
-  // Server converter MP3 proxy sets X-Needs-Tags: 1 so tags + cover are attached locally without re-encoding.
+  // Worker delivers single-pass MP3 with ID3v2.3 + square cover when tags=1;
+  // Primary API or server proxy sets X-Needs-Tags: 1 (or primarySrc) so tags + cover are attached locally without re-encoding.
   if (dlMode === 'worker' || audioFormat === 'mp3') {
     const isId3 = rawArray[0] === 0x49 && rawArray[1] === 0x44 && rawArray[2] === 0x33;
     const isSync = rawArray[0] === 0xff && (rawArray[1] & 0xe0) === 0xe0;
     if (!isId3 && !isSync) {
       throw new DownloadError('Server returned invalid MP3 data. Please retry.', { code: 'unknown' });
     }
-    const needsTags = res.headers.get('X-Needs-Tags') === '1' && embedTags;
+    const needsTags = (res.headers.get('X-Needs-Tags') === '1' || usedPrimary || !!primarySrc) && embedTags;
     let blob: Blob;
     if (needsTags) {
       onProgress(98, 'encoding');

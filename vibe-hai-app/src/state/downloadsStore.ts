@@ -50,7 +50,7 @@ function mapDownloadError(code?: string, fallbackMsg?: string): string {
     case 'timeout':
       return 'Timed out while preparing the MP3.';
     case 'converter_failed':
-      return 'Could not extract MP3 from converter sites.';
+      return 'Could not download MP3 from primary or backup server.';
     case 'worker_unconfigured':
       return 'Download server is not configured.';
     default:
@@ -59,7 +59,10 @@ function mapDownloadError(code?: string, fallbackMsg?: string): string {
 }
 
 export function formatSourceName(src?: string): string {
-  if (!src) return 'converter';
+  if (!src) return 'Vibe Download';
+  if (src.startsWith('primary:')) {
+    return src.slice('primary:'.length) || 'Vibe Download';
+  }
   if (src.startsWith('converter:')) {
     const [, site, mode] = src.split(':');
     return mode && mode !== 'http' ? `${site || 'Converter'} (Render)` : site || 'Converter';
@@ -116,98 +119,158 @@ export const useDownloadsStore = create<DownloadsState>((set, get) => {
 
     const baseName = sanitizeFilename(`${track.title}${track.artist ? ' - ' + track.artist : ''}`);
     const filename = `${baseName}.mp3`;
-    const localUri = `${FileSystem.cacheDirectory}dl_${track.id}_${Date.now()}.mp3`;
-
     const apiBase = await getApiBase();
-    const targetUrl = ticket.url.startsWith('/') ? `${apiBase}${ticket.url}` : ticket.url;
-    const dlHeaders: Record<string, string> = {};
-    if (targetUrl.startsWith(apiBase)) {
-      const tok = await getToken();
-      if (tok) dlHeaders.Authorization = `Bearer ${tok}`;
+    const tok = await getToken();
+
+    // Candidate 0 = Primary (vibe-hai-download.ai.studio), Candidate 1 = Secondary (Render worker / server fallback)
+    const candidates: string[] = [ticket.url];
+    if (ticket.fallbackUrl && ticket.fallbackUrl !== ticket.url) {
+      candidates.push(ticket.fallbackUrl);
     }
 
-    const downloadResumable = FileSystem.createDownloadResumable(
-      targetUrl,
-      localUri,
-      { headers: dlHeaders },
-      (prog) => {
-        if (prog.totalBytesExpectedToWrite > 0) {
-          const pct = Math.min(96, Math.max(5, Math.round((prog.totalBytesWritten / prog.totalBytesExpectedToWrite) * 95)));
-          updateTask(id, { progress: pct });
+    let lastCode = '';
+    let lastMsg = 'Download failed. Try again.';
+    let lastCanFallback = false;
+
+    for (let idx = 0; idx < candidates.length; idx++) {
+      const hasNextCandidate = idx + 1 < candidates.length;
+      const rawTarget = candidates[idx];
+      const targetUrl = rawTarget.startsWith('/') ? `${apiBase}${rawTarget}` : rawTarget;
+      const localUri = `${FileSystem.cacheDirectory}dl_${track.id}_${Date.now()}_${idx}.mp3`;
+
+      const dlHeaders: Record<string, string> = {};
+      if (targetUrl.startsWith(apiBase) && tok) {
+        dlHeaders.Authorization = `Bearer ${tok}`;
+      }
+
+      const downloadResumable = FileSystem.createDownloadResumable(
+        targetUrl,
+        localUri,
+        { headers: dlHeaders },
+        (prog) => {
+          if (prog.totalBytesExpectedToWrite > 0) {
+            const pct = Math.min(96, Math.max(5, Math.round((prog.totalBytesWritten / prog.totalBytesExpectedToWrite) * 95)));
+            updateTask(id, { progress: pct });
+          }
         }
-      }
-    );
+      );
 
-    updateTask(id, { resumable: downloadResumable, localUri });
+      updateTask(id, { resumable: downloadResumable, localUri, progress: idx === 0 ? 5 : 10 });
 
-    try {
-      const res = await downloadResumable.downloadAsync();
-      if (!res) {
-        // Paused or cancelled
-        return;
-      }
-
-      // If worker returned JSON error instead of audio (status 4xx/5xx)
-      if (res.status >= 400) {
-        let code = '';
-        let msg = `Download failed (${res.status})`;
-        let canFallback = false;
-        try {
-          const rawErr = await FileSystem.readAsStringAsync(res.uri);
-          const parsed = JSON.parse(rawErr);
-          if (parsed?.code) code = parsed.code;
-          if (parsed?.error) msg = parsed.error;
-          canFallback = !!parsed?.canFallback;
-        } catch {}
-        await FileSystem.deleteAsync(res.uri, { idempotent: true }).catch(() => {});
-
-        // Auto-retry once on busy / rate_limited / timeout
-        if ((code === 'busy' || code === 'rate_limited' || code === 'timeout') && !task.errorCode) {
-          await new Promise((r) => setTimeout(r, 2500));
-          updateTask(id, { status: 'queued', errorCode: code });
+      try {
+        const res = await downloadResumable.downloadAsync();
+        if (!res) {
+          // Paused or cancelled by user
           return;
         }
 
+        const hdrs = res.headers || {};
+        const ct = String(hdrs['content-type'] || hdrs['Content-Type'] || '').toLowerCase();
+        const isJsonError = ct.includes('application/json') || ct.includes('text/html');
+
+        if (res.status >= 400 || isJsonError) {
+          let code = '';
+          let msg = `Download failed (${res.status})`;
+          let canFallback = false;
+          try {
+            const rawErr = await FileSystem.readAsStringAsync(res.uri);
+            const parsed = JSON.parse(rawErr);
+            if (parsed?.code) code = String(parsed.code);
+            if (parsed?.error || parsed?.message) msg = String(parsed.error || parsed.message);
+            canFallback = !!parsed?.canFallback;
+          } catch {}
+          await FileSystem.deleteAsync(res.uri, { idempotent: true }).catch(() => {});
+
+          lastCode = code;
+          lastMsg = msg;
+          lastCanFallback = canFallback;
+
+          // If primary failed and secondary Render worker exists, seamlessly try secondary
+          if (hasNextCandidate) continue;
+
+          // Auto-retry once on busy / rate_limited / timeout
+          if ((code === 'busy' || code === 'rate_limited' || code === 'timeout') && !task.errorCode) {
+            await new Promise((r) => setTimeout(r, 2500));
+            updateTask(id, { status: 'queued', errorCode: code });
+            return;
+          }
+
+          updateTask(id, {
+            status: 'error',
+            progress: 0,
+            errorCode: code,
+            canFallback,
+            error: mapDownloadError(code, msg),
+            resumable: undefined,
+            localUri: undefined,
+          });
+          return;
+        }
+
+        // Verify downloaded file isn't empty/truncated
+        const info = await FileSystem.getInfoAsync(res.uri).catch(() => null);
+        const fileSize = info && 'size' in info && typeof info.size === 'number' ? info.size : 0;
+        if (fileSize < 4096) {
+          await FileSystem.deleteAsync(res.uri, { idempotent: true }).catch(() => {});
+          lastCode = 'unknown';
+          lastMsg = 'Downloaded file was empty or incomplete.';
+          if (hasNextCandidate) continue;
+          updateTask(id, {
+            status: 'error',
+            progress: 0,
+            errorCode: lastCode,
+            error: lastMsg,
+            resumable: undefined,
+            localUri: undefined,
+          });
+          return;
+        }
+
+        const primarySource = hdrs['x-download-source'] || hdrs['X-Download-Source'];
+        const rawSource = primarySource ? `primary:${primarySource}` : hdrs['x-source'] || hdrs['X-Source'];
+        const matchedSource = rawSource || undefined;
+        const rawMatchedTitle = hdrs['x-matched-title'] || hdrs['X-Matched-Title'];
+        let matchedTitle: string | undefined;
+        if (matchedSource && rawMatchedTitle) {
+          try {
+            matchedTitle = decodeURIComponent(rawMatchedTitle);
+          } catch {
+            matchedTitle = rawMatchedTitle;
+          }
+        }
+
+        updateTask(id, { status: 'saving', progress: 98, matchedSource, matchedTitle });
+
+        const savedPath = await saveToPublicDownloads(res.uri, filename, 'audio/mpeg');
+
         updateTask(id, {
-          status: 'error',
-          progress: 0,
-          errorCode: code,
-          canFallback,
-          error: mapDownloadError(code, msg),
+          status: 'done',
+          progress: 100,
+          savedPath,
           resumable: undefined,
+          localUri: undefined,
         });
+        useAppStore.getState().say(`Saved ${track.title}`);
         return;
+      } catch (e: any) {
+        const current = get().tasks.find((t) => t.id === id);
+        if (current?.status === 'paused' || !current) return;
+        await FileSystem.deleteAsync(localUri, { idempotent: true }).catch(() => {});
+        lastCode = 'timeout';
+        lastMsg = e?.message || 'Download interrupted';
+        if (hasNextCandidate) continue;
       }
-
-      const hdrs = res.headers || {};
-      const rawSource = hdrs['x-source'] || hdrs['X-Source'];
-      const matchedSource = rawSource || undefined;
-      const rawMatchedTitle = hdrs['x-matched-title'] || hdrs['X-Matched-Title'];
-      const matchedTitle = matchedSource && rawMatchedTitle ? decodeURIComponent(rawMatchedTitle) : undefined;
-
-      updateTask(id, { status: 'saving', progress: 98, matchedSource, matchedTitle });
-
-      const savedPath = await saveToPublicDownloads(res.uri, filename, 'audio/mpeg');
-
-      updateTask(id, {
-        status: 'done',
-        progress: 100,
-        savedPath,
-        resumable: undefined,
-        localUri: undefined,
-      });
-      useAppStore.getState().say(`Saved ${track.title}`);
-    } catch (e: any) {
-      const current = get().tasks.find((t) => t.id === id);
-      if (current?.status === 'paused') return;
-      await FileSystem.deleteAsync(localUri, { idempotent: true }).catch(() => {});
-      updateTask(id, {
-        status: 'error',
-        progress: 0,
-        error: e?.message || 'Download interrupted',
-        resumable: undefined,
-      });
     }
+
+    updateTask(id, {
+      status: 'error',
+      progress: 0,
+      errorCode: lastCode,
+      canFallback: lastCanFallback,
+      error: mapDownloadError(lastCode, lastMsg),
+      resumable: undefined,
+      localUri: undefined,
+    });
   };
 
   return {

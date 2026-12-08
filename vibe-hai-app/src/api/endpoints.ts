@@ -133,7 +133,16 @@ export const endpoints = {
     duration: number;
     tags: boolean;
     fallback: boolean;
-  }) => api<{ ok?: boolean; url?: string; expiresIn?: number; code?: string }>('/api/download/ticket', 'POST', body),
+  }) =>
+    api<{
+      ok?: boolean;
+      url?: string;
+      fallbackUrl?: string | null;
+      provider?: string;
+      expiresIn?: number;
+      code?: string;
+      error?: string;
+    }>('/api/download/ticket', 'POST', body),
 
   contact: (body: { topic: string; name: string; email: string; message: string; website?: string }) =>
     api<{ ok?: boolean; id?: string | null }>('/api/contact', 'POST', body),
