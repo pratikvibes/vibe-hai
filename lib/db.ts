@@ -176,11 +176,34 @@ async function mockQuery(strings: TemplateStringsArray, ...vals: any[]): Promise
   }
 
   // --- PEOPLE / FOLLOWS ---
-  if (ql.includes('from users u where u.id<>') && ql.includes('like')) {
-    const [uid, has1, has2, exact, starts] = vals;
-    return db.users
-      .filter((u) => u.id !== uid && (likeMatch(u.username, has1) || likeMatch(u.display_name || '', has2)))
+  if (ql.includes('from users u order by (u.id=') && ql.includes('as me')) {
+    const [uid] = vals;
+    return [...db.users]
       .sort((a, b) => {
+        const am = a.id === uid ? 1 : 0;
+        const bm = b.id === uid ? 1 : 0;
+        if (am !== bm) return am - bm;
+        return b.id - a.id;
+      })
+      .slice(0, 20)
+      .map((u) => ({
+        id: u.id,
+        username: u.username,
+        display_name: u.display_name,
+        avatar: u.avatar,
+        me: u.id === uid,
+        followers: db.follows.filter((f) => f.following_id === u.id).length,
+        following: db.follows.some((f) => f.follower_id === uid && f.following_id === u.id),
+      }));
+  }
+  if (ql.includes('from users u where') && ql.includes('like')) {
+    const [uid, _uid2, has1, has2, _uid3, exact, starts] = vals;
+    return db.users
+      .filter((u) => likeMatch(u.username, has1) || likeMatch(u.display_name || '', has2))
+      .sort((a, b) => {
+        const am = a.id === uid ? 1 : 0;
+        const bm = b.id === uid ? 1 : 0;
+        if (am !== bm) return am - bm;
         const ae = a.username.toLowerCase() === exact ? 1 : 0;
         const be = b.username.toLowerCase() === exact ? 1 : 0;
         if (ae !== be) return be - ae;
@@ -195,6 +218,7 @@ async function mockQuery(strings: TemplateStringsArray, ...vals: any[]): Promise
         username: u.username,
         display_name: u.display_name,
         avatar: u.avatar,
+        me: u.id === uid,
         followers: db.follows.filter((f) => f.following_id === u.id).length,
         following: db.follows.some((f) => f.follower_id === uid && f.following_id === u.id),
       }));

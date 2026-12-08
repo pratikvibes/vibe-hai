@@ -9,27 +9,32 @@ import { Cover, Empty, countOf } from '@/components/Rows';
 import { api } from '@/lib/types';
 
 export default function Profile() {
-  const username = decodeURIComponent(useParams().username as string);
+  const rawParam = String(useParams()?.username || '');
+  let username = rawParam;
+  try { username = decodeURIComponent(rawParam); } catch {}
+  username = username.trim().replace(/^@/, '');
   const { user: viewer } = useApp();
   const [d, setD] = useState<any>(null); const [list, setList] = useState<'' | 'followers' | 'following'>(''); const [people, setPeople] = useState<Person[] | null>(null);
   const [follow, setFollow] = useState(false); const [fc, setFc] = useState(0);
   useTitle(d?.user ? `${d.user.display_name || d.user.username} · Vibe Hai` : 'Profile · Vibe Hai');
 
   useEffect(() => {
+    if (!username) { setD({ error: 'Not found' }); return; }
     let live = true; setD(null); setList('');
-    api('/api/people/' + encodeURIComponent(username)).then((r) => { if (!live) return; setD(r); if (!r.error) { setFollow(!!r.is_following); setFc(r.followers); } });
+    api('/api/people/' + encodeURIComponent(username)).then((r) => { if (!live) return; setD(r || { error: 'Not found' }); if (r && !r.error) { setFollow(!!r.is_following); setFc(r.followers || 0); } });
     return () => { live = false; };
   }, [username]);
 
   useEffect(() => {
-    if (!list) return; let live = true; setPeople(null);
-    api(`/api/people/${encodeURIComponent(username)}/follows?kind=${list}`).then((r) => { if (live) setPeople(r.people || []); });
+    if (!list || !username) return; let live = true; setPeople(null);
+    api(`/api/people/${encodeURIComponent(username)}/follows?kind=${list}`).then((r) => { if (live) setPeople(r?.people || []); });
     return () => { live = false; };
   }, [list, username]);
 
   if (!d) return <div className="prof"><div className="prof-hero"><i className="sk pav-sk" /><div className="prof-t"><i className="sk l2" /><i className="sk l3" /></div></div></div>;
-  if (d.error) return <div className="notfound"><Empty title="User not found" body={`There is no one called @${username}.`} href="/search" action="Search people" /></div>;
-  const u = d.user, shown = u.display_name || u.username, me = d.me || u.username === viewer.username;
+  if (d.error || !d.user) return <div className="notfound"><Empty title="User not found" body={`There is no one called @${username}.`} href="/search" action="Search people" /></div>;
+  const u = d.user, shown = u.display_name || u.username, me = !!(d.me || (viewer && u.username === viewer.username));
+  const playlists = Array.isArray(d.playlists) ? d.playlists : [];
   const toggle = (k: 'followers' | 'following') => setList(list === k ? '' : k);
 
   return (
@@ -42,8 +47,8 @@ export default function Profile() {
           <p className="mute prof-h">@{u.username}</p>
           <p className="prof-c">
             <button onClick={() => toggle('followers')} aria-expanded={list === 'followers'}><b>{fc}</b> {fc === 1 ? 'follower' : 'followers'}</button>
-            <button onClick={() => toggle('following')} aria-expanded={list === 'following'}><b>{d.following}</b> following</button>
-            <span><b>{d.playlists.length}</b> public {d.playlists.length === 1 ? 'playlist' : 'playlists'}</span>
+            <button onClick={() => toggle('following')} aria-expanded={list === 'following'}><b>{d.following || 0}</b> following</button>
+            <span><b>{playlists.length}</b> public {playlists.length === 1 ? 'playlist' : 'playlists'}</span>
           </p>
         </div>
         <div className="prof-a">
@@ -61,9 +66,9 @@ export default function Profile() {
       )}
 
       <h2 className="sec">Public playlists</h2>
-      {!d.playlists.length ? <p className="mute pad">{me ? 'You have no public playlists. Open a playlist, tap Share and switch it to Public.' : `${shown} has no public playlists yet.`}</p> : (
+      {!playlists.length ? <p className="mute pad">{me ? 'You have no public playlists. Open a playlist, tap Share and switch it to Public.' : `${shown} has no public playlists yet.`}</p> : (
         <div className="cards">
-          {d.playlists.map((p: any, i: number) => (
+          {playlists.map((p: any, i: number) => (
             <Link key={p.id} className="card" href={'/playlist/' + p.id} prefetch={false} style={{ ['--i' as any]: Math.min(i, 14) }}>
               <div className="art"><Cover p={p} size={56} big /></div>
               <b>{p.name}</b><span>{countOf(p.count)}{p.collabs ? ' \u00b7 Collab' : ''}</span>

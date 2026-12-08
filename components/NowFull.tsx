@@ -17,14 +17,21 @@ class Guard extends Component<{ children: ReactNode; fallback?: ReactNode; onFai
 /* Desktop full screen: the song cover, heavily blurred, as the backdrop.
    Left: the record, the song name, and the artist (small). Right: synced lyrics. Nothing else. */
 export default function NowFull(p: any) {
-  const { track, playing, cur, dur, lyr, offset, ab } = p;
+  const { track, playing, cur, dur, lyr, offset, ab, abOpen } = p;
   const [idle, setIdle] = useState(false); const t = useRef<any>(null);
   const wake = () => { setIdle(false); clearTimeout(t.current); t.current = setTimeout(() => setIdle(true), 3200); };
   useEffect(() => { wake(); return () => clearTimeout(t.current); }, []); // eslint-disable-line
   if (!track) return null;
+  const abArmed = !!(ab && (ab.start !== null || ab.end !== null));
+  const abLabel = ab?.active && ab.start !== null && ab.end !== null
+    ? `Loop ${fmt(ab.start)} \u2013 ${fmt(ab.end)}`
+    : abArmed && ab.start !== null
+      ? `Loop from ${fmt(ab.start)}`
+      : 'Loop section (A-B)';
+
   return (
     <Guard onFail={p.onClose}>
-      <section className={'nf' + (idle ? ' idle' : '')} role="dialog" aria-modal="true" aria-label="Now playing, full screen" onMouseMove={wake} onPointerDown={wake} onKeyDown={wake}>
+      <section className={'nf' + (idle && !abOpen ? ' idle' : '')} role="dialog" aria-modal="true" aria-label="Now playing, full screen" onMouseMove={wake} onPointerDown={wake} onKeyDown={wake}>
         <div className="nf-bg" key={track.id} style={{ backgroundImage: `url("${track.thumb}")` }} aria-hidden="true" />
         <div className="nf-shade" aria-hidden="true" />
         <button className="ib lg nf-close" onClick={p.onClose} aria-label="Close full screen"><Icon n="x" size={24} /></button>
@@ -45,18 +52,21 @@ export default function NowFull(p: any) {
               <button className="ib lg" onClick={p.onPrev} aria-label="Previous"><Icon n="prev" solid size={26} /></button>
               <button className="playbig" onClick={p.onToggle} aria-label={playing ? 'Pause' : 'Play'}><Icon n={playing ? 'pause' : 'play'} solid size={28} /></button>
               <button className="ib lg" onClick={p.onNext} aria-label="Next"><Icon n="next" solid size={26} /></button>
-              {p.onAbOpen && (
+            </div>
+            {p.onAbOpen && (
+              <div className="nf-tools">
                 <button
-                  className={'ib lg' + (ab?.active ? ' on' : '')}
+                  className={'nf-ab' + (ab?.active ? ' on' : abArmed ? ' armed' : '')}
                   onClick={() => { wake(); p.onAbOpen(); }}
                   aria-label={ab?.active && ab.start !== null && ab.end !== null ? `Looping ${fmt(ab.start)} to ${fmt(ab.end)}` : 'Loop song section'}
                   aria-pressed={!!ab?.active}
                   title="Loop song section (A-B)"
                 >
-                  <Icon n="abloop" size={22} />
+                  <Icon n="abloop" size={18} />
+                  <span>{abLabel}</span>
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         </div>
 

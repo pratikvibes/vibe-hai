@@ -12,6 +12,7 @@ import Bell from './Bell';
 import CtxMenu from './CtxMenu';
 import AbLoopDialog from './AbLoopDialog';
 import { DownloadOverlays } from './DownloadCenter';
+import { Avatar, type Person } from './People';
 import { useApp } from './AppProvider';
 import { countOf } from './Rows';
 import { coverStyle, coverUrl, coverInitial } from '@/lib/cover';
@@ -61,6 +62,7 @@ function NavBar({ pathname }: { pathname: string }) {
 }
 
 type Recent = { k: 't'; t: T } | { k: 'q'; q: string };
+type DropItem = Recent | { k: 'p'; p: Person };
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const A = useApp();
@@ -77,21 +79,33 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => { setAbOpen(false); }, [track?.id]);
 
   // search box + drop-down (state only; the results page is /search)
-  const [sugg, setSugg] = useState<T[]>([]); const [sBusy, setSBusy] = useState(false); const [focus, setFocus] = useState(false); const [hi, setHi] = useState(-1);
+  const [sugg, setSugg] = useState<T[]>([]); const [peopleSugg, setPeopleSugg] = useState<Person[]>([]); const [sBusy, setSBusy] = useState(false); const [focus, setFocus] = useState(false); const [hi, setHi] = useState(-1);
   const [recents, setRecents] = useState<Recent[]>([]); const gmid = useRef<HTMLDivElement>(null); const sseq = useRef(0);
   const [lmenu, setLmenu] = useState<{ p: any; x: number; y: number } | null>(null); // right-click menu for a sidebar playlist
   const [libQ, setLibQ] = useState(''); const [libS, setLibS] = useState(false); const [libF, setLibF] = useState<'' | 'lists' | 'liked'>('');
   const swiped = useRef(false), sx = useRef(0), sy = useRef(0);
 
-  // drop-down under the search box: quick suggestions while you type
+  // drop-down under the search box: quick song + @username people suggestions while you type
   useEffect(() => {
     const text = q.trim();
-    if (!text) { setSugg([]); setSBusy(false); return; }
+    if (!text) { setSugg([]); setPeopleSugg([]); setSBusy(false); return; }
     const my = ++sseq.current; setSBusy(true);
+    const isHandle = text.startsWith('@');
     const h = setTimeout(async () => {
-      const d = await api('/api/search?q=' + encodeURIComponent(text));
+      if (isHandle) {
+        const pd = await api('/api/people?q=' + encodeURIComponent(text));
+        if (my !== sseq.current) return;
+        setSBusy(false); setSugg([]); setPeopleSugg(pd.error ? [] : (pd.people || []).slice(0, 8));
+        return;
+      }
+      const [sd, pd] = await Promise.all([
+        api('/api/search?q=' + encodeURIComponent(text)),
+        api('/api/people?q=' + encodeURIComponent(text)),
+      ]);
       if (my !== sseq.current) return;
-      setSBusy(false); setSugg(d.error ? [] : (d.tracks || []).slice(0, 6));
+      setSBusy(false);
+      setSugg(sd.error ? [] : (sd.tracks || []).slice(0, 6));
+      setPeopleSugg(pd.error ? [] : (pd.people || []).slice(0, 3));
     }, 200);
     return () => clearTimeout(h);
   }, [q]);
@@ -122,16 +136,28 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   };
   const submit = (text = q, play = false) => {
     const t = text.trim(); if (!t) return;
+    const isHandle = t.startsWith('@');
     setQ(t); setFocus(false); setHi(-1); searchEl.current?.blur();
     addRecent({ k: 'q', q: t });
     router.push('/search?q=' + encodeURIComponent(t));
-    if (play) playTop(t);
+    if (play && !isHandle) playTop(t);
   };
-  const dropItems: Recent[] = q.trim() ? [{ k: 'q', q: q.trim() }, ...sugg.map((t) => ({ k: 't' as const, t }))] : recents;
-  const pickItem = (it: Recent) => {
+  const qTrim = q.trim();
+  const isHandleQ = qTrim.startsWith('@');
+  const dropItems: DropItem[] = qTrim
+    ? isHandleQ
+      ? [...peopleSugg.map((p) => ({ k: 'p' as const, p })), ...(qTrim.length > 1 ? [{ k: 'q' as const, q: qTrim }] : [])]
+      : [{ k: 'q', q: qTrim }, ...sugg.map((t) => ({ k: 't' as const, t })), ...peopleSugg.map((p) => ({ k: 'p' as const, p }))]
+    : recents;
+  const pickItem = (it: DropItem) => {
     if (it.k === 'q') return submit(it.q);
+    if (it.k === 'p') {
+      setFocus(false); setHi(-1); searchEl.current?.blur();
+      router.push('/u/' + encodeURIComponent(it.p.username));
+      return;
+    }
     addRecent(it); setFocus(false); searchEl.current?.blur();
-    playNow([it.t], 0, q.trim() ? `Search "${q.trim()}"` : 'Search'); // only this song: the rest of the queue comes from your taste
+    playNow([it.t], 0, qTrim ? `Search "${qTrim}"` : 'Search'); // only this song: the rest of the queue comes from your taste
   };
   const onSearchKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') { setFocus(false); searchEl.current?.blur(); }
@@ -187,26 +213,53 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <Link className={'homebtn' + (tab === 'Home' ? ' on' : '')} href="/" aria-label="Home" aria-current={tab === 'Home' ? 'page' : undefined}><Icon n="home" size={24} solid={tab === 'Home'} /></Link>
           <form className={'sbox' + (sBusy ? ' busy' : '')} onSubmit={(e) => { e.preventDefault(); submit(q, true); }} role="search">
             <Icon n="search" size={22} />
-            <input ref={searchEl} placeholder="What do you want to play?" value={q} onChange={(e) => typeIn(e.target.value)} onFocus={onSearchFocus} onKeyDown={onSearchKey}
+            <input ref={searchEl} placeholder="What do you want to play? (@ for people)" value={q} onChange={(e) => typeIn(e.target.value)} onFocus={onSearchFocus} onKeyDown={onSearchKey}
               aria-label="Search" aria-expanded={focus && dropItems.length > 0} aria-controls="sdrop" enterKeyHint="search" autoComplete="off" spellCheck={false} />
             {q && <button type="button" className="ib bare" onClick={() => { typeIn(''); searchEl.current?.focus(); }} aria-label="Clear search"><Icon n="x" size={18} /></button>}
           </form>
           {focus && <button type="button" className="sb-cancel" onClick={() => { setFocus(false); searchEl.current?.blur(); }}>Cancel</button>}
-          {focus && (dropItems.length > 0 || sBusy || q.trim()) && (
-            <div className="sdrop" id="sdrop" role="listbox" aria-label={q.trim() ? 'Suggestions' : 'Recent searches'}>
-              {!q.trim() && <h4>Recent searches</h4>}
+          {focus && (dropItems.length > 0 || sBusy || qTrim) && (
+            <div className="sdrop" id="sdrop" role="listbox" aria-label={qTrim ? 'Suggestions' : 'Recent searches'}>
+              {!qTrim && <h4>Recent searches</h4>}
+              {qTrim && isHandleQ && peopleSugg.length > 0 && <h4>People</h4>}
               {dropItems.map((it, n) => (
-                <div key={it.k === 't' ? 't' + it.t.id : 'q' + it.q} className={'sdrop-i' + (hi === n ? ' hi' : '')} role="option" aria-selected={hi === n} onMouseEnter={() => setHi(n)} onClick={() => pickItem(it)} onContextMenu={(e) => { if (it.k === 't') openMenu(it.t, -1, 'search', e); }}>
-                  {it.k === 't' ? <img src={it.t.thumb} alt="" loading="lazy" /> : <span className="sq"><Icon n="search" size={20} /></span>}
+                <div
+                  key={it.k === 't' ? 't' + it.t.id : it.k === 'p' ? 'p' + it.p.id : 'q' + it.q}
+                  className={'sdrop-i' + (hi === n ? ' hi' : '')}
+                  role="option"
+                  aria-selected={hi === n}
+                  onMouseEnter={() => setHi(n)}
+                  onClick={() => pickItem(it)}
+                  onContextMenu={(e) => { if (it.k === 't') openMenu(it.t, -1, 'search', e); }}
+                >
+                  {it.k === 't'
+                    ? <img src={it.t.thumb} alt="" loading="lazy" />
+                    : it.k === 'p'
+                      ? <Avatar u={it.p} size={48} />
+                      : <span className="sq"><Icon n="search" size={20} /></span>}
                   <div className="info">
-                    {it.k === 't' ? <><b>{it.t.title}</b><span>Song &middot; {it.t.artist}</span></> : <><b>{q.trim() ? <>Search for &ldquo;{it.q}&rdquo;</> : it.q}</b><span>{q.trim() ? 'Press Enter to play the top match' : 'Search'}</span></>}
+                    {it.k === 't'
+                      ? <><b>{it.t.title}</b><span>Song &middot; {it.t.artist}</span></>
+                      : it.k === 'p'
+                        ? <><b>{it.p.display_name || it.p.username}</b><span>@{it.p.username}{it.p.me ? ' \u00b7 You' : ' \u00b7 Account'}</span></>
+                        : <><b>{qTrim ? (isHandleQ ? <>Search people for &ldquo;{it.q}&rdquo;</> : <>Search for &ldquo;{it.q}&rdquo;</>) : it.q}</b><span>{qTrim ? (isHandleQ ? 'Open People results' : 'Press Enter to play the top match') : 'Search'}</span></>}
                   </div>
-                  {!q.trim() ? <button type="button" className="ib rm" onClick={(e) => { e.stopPropagation(); saveRecents(recents.filter((x) => !sameR(x, it))); }} aria-label="Remove from recent searches"><Icon n="x" size={16} /></button> : <span />}
+                  {!qTrim && (it.k === 'q' || it.k === 't')
+                    ? <button type="button" className="ib rm" onClick={(e) => { e.stopPropagation(); saveRecents(recents.filter((x) => !sameR(x, it))); }} aria-label="Remove from recent searches"><Icon n="x" size={16} /></button>
+                    : it.k === 'p'
+                      ? <span className="sdrop-go" aria-hidden="true"><Icon n="right" size={16} /></span>
+                      : <span />}
                 </div>
               ))}
-              {q.trim() && sBusy && !sugg.length && <SkelDrop n={4} />}
-              {q.trim() && !sBusy && !sugg.length && <p className="mute small sdrop-note">No matches for &ldquo;{q.trim()}&rdquo;. Try the artist name.</p>}
-              {!q.trim() && recents.length > 0 && <button type="button" className="sdrop-clear" onClick={() => saveRecents([])}>Clear recent searches</button>}
+              {qTrim && sBusy && !sugg.length && !peopleSugg.length && <SkelDrop n={4} />}
+              {qTrim && !sBusy && !sugg.length && !peopleSugg.length && (
+                <p className="mute small sdrop-note">
+                  {isHandleQ
+                    ? (qTrim === '@' ? 'No accounts found yet.' : `No user found for “${qTrim}”. Check the username.`)
+                    : `No matches for “${qTrim}”. Try the artist name or @username.`}
+                </p>
+              )}
+              {!qTrim && recents.length > 0 && <button type="button" className="sdrop-clear" onClick={() => saveRecents([])}>Clear recent searches</button>}
             </div>
           )}
         </div>
@@ -305,7 +358,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       {A.big && !mob && track && (
         <div style={{ display: 'contents' }} onContextMenu={(e) => openMenu(track, idx, 'search', e)}>
-        <NowFull track={track} playing={playing} cur={cur} dur={dur} ab={ab} lyr={lyr} offset={offset} onClose={A.closeBig} onLyricSeek={seekTo} onSeek={seekTo} onToggle={toggle} onPrev={prev} onNext={() => next()} onAbOpen={() => setAbOpen(true)} dlState={dlState(track.id)} onDownload={() => openDownload(track)} />
+        <NowFull track={track} playing={playing} cur={cur} dur={dur} ab={ab} abOpen={abOpen} lyr={lyr} offset={offset} onClose={A.closeBig} onLyricSeek={seekTo} onSeek={seekTo} onToggle={toggle} onPrev={prev} onNext={() => next()} onAbOpen={() => setAbOpen(true)} dlState={dlState(track.id)} onDownload={() => openDownload(track)} />
         </div>
       )}
 

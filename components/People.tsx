@@ -9,9 +9,9 @@ import { gradientFor } from '@/lib/cover';
 export type Person = { id: number; username: string; display_name?: string | null; avatar?: string | null; followers?: number; following?: boolean; me?: boolean };
 
 export function Avatar({ u, size = 48 }: { u: { username: string; display_name?: string | null; avatar?: string | null }; size?: number }) {
-  const shown = u.display_name || u.username;
+  const shown = u.display_name || u.username || '?';
   return (
-    <span className={'pav' + (u.avatar ? ' img' : '')} style={{ width: size, height: size, fontSize: size * 0.42, ...(u.avatar ? { backgroundImage: `url("${u.avatar}")` } : { backgroundImage: gradientFor(u.username) }) }} aria-hidden="true">
+    <span className={'pav' + (u.avatar ? ' img' : '')} style={{ width: size, height: size, fontSize: size * 0.42, ...(u.avatar ? { backgroundImage: `url("${u.avatar}")` } : { backgroundImage: gradientFor(u.username || 'user') }) }} aria-hidden="true">
       {!u.avatar && (shown[0] || '?').toUpperCase()}
     </span>
   );

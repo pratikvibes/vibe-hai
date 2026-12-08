@@ -3,7 +3,9 @@ export const dynamic = 'force-dynamic';
 /* a public profile: who they are, follower counts, and their PUBLIC playlists only */
 export async function GET(_: Request, { params }: any) {
   const uid = await getUserId(); if (!uid) return unauth();
-  const u = (await sql`SELECT id,username,display_name,avatar,created_at FROM users WHERE lower(username)=${String(params.username).toLowerCase()}`)[0];
+  const uname = decodeURIComponent(String(params?.username || '')).trim().replace(/^@/, '').toLowerCase();
+  if (!uname) return json({ error: 'Not found' }, 404);
+  const u = (await sql`SELECT id,username,display_name,avatar,created_at FROM users WHERE lower(username)=${uname}`)[0];
   if (!u) return json({ error: 'Not found' }, 404);
   const [c] = await sql`SELECT (SELECT COUNT(*)::int FROM follows WHERE following_id=${u.id}) AS followers,
     (SELECT COUNT(*)::int FROM follows WHERE follower_id=${u.id}) AS following,
@@ -13,5 +15,5 @@ export async function GET(_: Request, { params }: any) {
     (SELECT COUNT(*)::int FROM playlist_tracks t WHERE t.playlist_id=p.id) count,
     (SELECT COUNT(*)::int FROM playlist_collabs k WHERE k.playlist_id=p.id) collabs
     FROM playlists p WHERE p.user_id=${u.id} AND p.is_public ORDER BY p.id DESC`;
-  return json({ user: { id: u.id, username: u.username, display_name: u.display_name, avatar: u.avatar, joined: u.created_at }, me: u.id === uid, ...c, playlists });
+  return json({ user: { id: u.id, username: u.username, display_name: u.display_name, avatar: u.avatar, joined: u.created_at }, me: u.id === uid, followers: 0, following: 0, is_following: false, ...(c || {}), playlists: playlists || [] });
 }

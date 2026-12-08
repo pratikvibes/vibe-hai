@@ -240,6 +240,7 @@ button.av:hover,a.av:hover{transform:scale(1.06)}
 .sdrop-i .rm{opacity:0;width:30px;height:30px}.sdrop-i:hover .rm,.sdrop-i.hi .rm,.sdrop-i .rm:focus-visible{opacity:1}
 .sdrop-clear{display:block;padding:12px 10px 8px;color:var(--text-2);font:600 13.5px var(--fd)}.sdrop-clear:hover{color:var(--text)}
 .sdrop-note{padding:8px 10px}
+.sdrop-go{display:grid;place-items:center;color:var(--text-3)}
 .sbox.slim{max-width:420px;height:44px;margin-bottom:12px}
 
 /* ---------- page typography ---------- */
@@ -707,15 +708,16 @@ kbd{display:inline-block;min-width:28px;padding:3px 8px;border:1.5px solid var(-
   .seek.under{grid-template-columns:1fr 1fr;row-gap:6px}
   .seek.under .track{grid-column:1/-1;grid-row:1;height:24px}
   .seek.under .t{text-align:left;min-width:0}.seek.under .t.r{text-align:right}
-  .sheet .ctl{justify-content:space-between}
-  .sheet .cb{width:48px;height:48px}
-  .sheet .cb.main{width:68px;height:68px}
+  .sheet .ctl{justify-content:space-between;gap:4px}
+  .sheet .cb{width:46px;height:46px}
+  .sheet .cb.main{width:64px;height:64px}
   .sheet-foot{display:flex;justify-content:space-between}
   .sf{display:inline-flex;align-items:center;gap:8px;min-height:var(--tap);padding:0 14px;border-radius:var(--r-pill);font:600 14px var(--fd);color:var(--text)}
   .sf:active{background:var(--bg-4)}
   .toast{bottom:calc(var(--sb) + var(--tab) + 24px)}
   .app.has-track .toast{bottom:calc(var(--sb) + var(--tab) + var(--mini) + 28px)}
 }
+@media (max-width:390px){.sheet .cb{width:40px;height:40px}.sheet .cb.main{width:56px;height:56px}}
 
 /* dialogs become bottom sheets on phones */
 @media (max-width:599.98px){
@@ -943,6 +945,13 @@ html{zoom:.9}
 .nf-seek{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;font:500 12px var(--fd);color:var(--text-2);font-variant-numeric:tabular-nums}
 .nf-seek .vol{width:100%;margin:0;height:5px}
 .nf-btns{display:flex;align-items:center;justify-content:center;gap:22px}
+.nf-tools{display:flex;justify-content:center;margin-top:2px}
+.nf-ab{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 14px;border-radius:var(--r-pill);background:rgba(14,14,18,.52);border:1px solid rgba(255,255,255,.22);color:var(--text);font:600 13px var(--fd);font-variant-numeric:tabular-nums;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:background var(--d-fast),border-color var(--d-fast),color var(--d-fast),transform var(--d-fast) var(--ease)}
+.nf-ab:hover{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.4);transform:scale(1.03)}
+.nf-ab:active{transform:scale(.97)}
+.nf-ab.armed{border-color:rgba(255,255,255,.45)}
+.nf-ab.on{background:rgba(244,86,106,.22);border-color:var(--accent);color:#fff;box-shadow:0 0 18px rgba(244,86,106,.25)}
+.nf-ab.on svg{color:var(--accent)}
 .nf-hint{position:absolute;top:30px;right:84px;z-index:2;font:500 13px var(--fd);color:var(--text-2);animation:hint 5s .4s both;pointer-events:none}
 .nf-hint kbd{font:600 12px var(--fd);padding:2px 7px;border-radius:6px;border:1px solid var(--line-strong);background:rgba(0,0,0,.35);color:var(--text)}
 @keyframes hint{0%{opacity:0}12%,80%{opacity:1}100%{opacity:0}}
@@ -1345,7 +1354,6 @@ body.is-sorting{-webkit-user-select:none;user-select:none}
 .seek-tip::after{content:"";position:absolute;left:50%;top:100%;margin-left:-4px;border:4px solid transparent;border-top-color:var(--line-strong)}
 .track.hovering::before{background:var(--line)}
 .cb.ab-btn.armed{color:var(--text)}
-@media (max-width:899.98px){.sheet .ctl .ab-btn{display:none}}
 
 /* ---------- A-B section loop dialog ---------- */
 .ab-head{display:flex;align-items:center;justify-content:space-between;gap:12px}

@@ -16,8 +16,11 @@ export default function SearchView() {
   const { q, setQ, playNow, online, mob, openMenu, openDownload, dlState } = useApp();
   const [results, setResults] = useState<T[]>([]); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [retry, setRetry] = useState(0);
   const [recents, setRecents] = useState<Recent[]>([]);
-  const [mode, setMode] = useState<'songs' | 'people'>('songs');
-  useEffect(() => { try { if (sessionStorage.getItem('vh_smode') === 'people') setMode('people'); } catch {} }, []);
+  const [mode, setMode] = useState<'songs' | 'people'>(() => (text.startsWith('@') ? 'people' : 'songs'));
+  useEffect(() => {
+    if (text.startsWith('@')) { setMode('people'); return; }
+    try { if (sessionStorage.getItem('vh_smode') === 'people') setMode('people'); } catch {}
+  }, [text]);
   const pick = (m: 'songs' | 'people') => { setMode(m); try { sessionStorage.setItem('vh_smode', m); } catch {} };
   const Modes = (
     <div className="chips" role="tablist" aria-label="Search in">
@@ -58,7 +61,7 @@ export default function SearchView() {
       <>
         <h1 className="title">{text ? <>People for &ldquo;{text}&rdquo;</> : 'Search'}</h1>
         {Modes}
-        <PeopleResults text={text.replace(/^@/, '')} />
+        <PeopleResults text={text} />
       </>
     );
   }

@@ -8,8 +8,8 @@ const PAL = [
 function hash(s: string) { let x = 2166136261; for (let i = 0; i < s.length; i++) x = Math.imul(x ^ s.charCodeAt(i), 16777619); return x >>> 0; }
 
 export function gradientFor(seed: string | number) {
-  const n = hash(String(seed)), [a, b] = PAL[n % PAL.length], c = PAL[(n >> 5) % PAL.length][1];
-  const ang = (n >> 9) % 360, gx = 15 + ((n >> 13) % 60), gy = 10 + ((n >> 17) % 50);
+  const n = hash(String(seed)), [a, b] = PAL[n % PAL.length], c = PAL[(n >>> 5) % PAL.length][1];
+  const ang = (n >>> 9) % 360, gx = 15 + ((n >>> 13) % 60), gy = 10 + ((n >>> 17) % 50);
   return `radial-gradient(circle at ${gx}% ${gy}%,rgba(255,255,255,.30),transparent 55%),radial-gradient(circle at ${100 - gx}% 100%,${c}99,transparent 60%),linear-gradient(${ang}deg,${a},${b})`;
 }
 
