@@ -1,14 +1,21 @@
 import React, { useEffect, useImperativeHandle, useRef } from 'react';
-import { AppState, StyleSheet, View } from 'react-native';
+import { AppState, Platform, StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import type { T } from '@/api/types';
 import type { PlayerBridge } from '@/state/playerStore';
 import { C } from '@/theme/tokens';
+import {
+  addNativeBgWebViewListener,
+  destroyNativeBgWebView,
+  evalNativeBgWebView,
+  hasNativeBgWebView,
+  initNativeBgWebView,
+  setNativeBgWakeLock,
+} from '../../modules/vibe-saver';
 
 /**
- * Injected into BOTH the wrapper document and the nested YouTube iframe BEFORE any page script runs.
- * Spoofs the Page Visibility API and drops visibilitychange/pagehide/blur listeners so YouTube's
- * HTML5 player does not deliberately pause when Android backgrounds the activity or locks the screen.
+ * Spoofs the Page Visibility API and swallows visibility/blur/pagehide listeners so
+ * YouTube's HTML5 player never deliberately pauses when backgrounded or screen-locked.
  */
 const BEFORE_LOAD_JS = `(function(){
   if (window.__vhBgPatch) return;
@@ -59,7 +66,16 @@ const HTML = `<!DOCTYPE html><html><head><meta name="viewport" content="width=de
 var player = null, ready = false, pending = null, tick = null;
 var wantPlay = false, recoverCount = 0, recoverTimer = null, stableTimer = null;
 
-function post(o){ try { window.ReactNativeWebView.postMessage(JSON.stringify(o)); } catch(e){} }
+function post(o){
+  try {
+    var s = JSON.stringify(o);
+    if (window.VibeBgBridge && window.VibeBgBridge.postMessage) {
+      window.VibeBgBridge.postMessage(s);
+    } else if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+      window.ReactNativeWebView.postMessage(s);
+    }
+  } catch(e){}
+}
 
 function clearRecover(){
   if (recoverTimer) { clearTimeout(recoverTimer); recoverTimer = null; }
@@ -112,15 +128,12 @@ function onYouTubeIframeAPIReady(){
         }
         if (tick) { clearInterval(tick); tick = null; }
 
-        // WebView is non-interactive, so any PAUSED while wantPlay is true was forced by
-        // Android backgrounding / screen lock / transient audio focus; nudge it back on.
         if (e.data === 2 && wantPlay) {
           if (recoverCount < 6) {
             recoverCount += 1;
             scheduleRecover(120 * recoverCount);
             return;
           }
-          // Exhausted retries: accept paused honestly so UI & notification stay truthful
           wantPlay = false;
           recoverCount = 0;
           clearRecover();
@@ -184,24 +197,36 @@ function nudgeBg(){
     }
   } catch(e){}
 }
+
+post({ type: 'boot' });
 </script></body></html>`;
+
+const BASE_URL = 'https://vibehai.us.ci';
 
 export type EngineAHandle = PlayerBridge & {
   nudgeResume: () => void;
 };
 
-export const EngineAHost = React.forwardRef<
-  EngineAHandle,
-  {
-    onPlaying: (v: boolean) => void;
-    onBuffering: (v: boolean) => void;
-    onProgress: (cur: number, dur: number) => void;
-    onEnded: () => void;
-    onError: (msg: string) => void;
-  }
->(function EngineAHost(props, ref) {
+type EngineAProps = {
+  onPlaying: (v: boolean) => void;
+  onBuffering: (v: boolean) => void;
+  onProgress: (cur: number, dur: number) => void;
+  onEnded: () => void;
+  onError: (msg: string) => void;
+};
+
+export const EngineAHost = React.forwardRef<EngineAHandle, EngineAProps>(function EngineAHost(
+  props,
+  ref
+) {
+  const useNative = Platform.OS === 'android' && hasNativeBgWebView();
   const webRef = useRef<WebView>(null);
+  const propsRef = useRef(props);
+  propsRef.current = props;
+
   const wantPlayRef = useRef(false);
+  const bootedRef = useRef(false);
+  const pendingJsRef = useRef<string[]>([]);
   const nudgeTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   const clearNudges = () => {
@@ -210,6 +235,14 @@ export const EngineAHost = React.forwardRef<
   };
 
   const run = (js: string) => {
+    if (useNative) {
+      if (!bootedRef.current) {
+        pendingJsRef.current.push(js);
+        return;
+      }
+      evalNativeBgWebView(js);
+      return;
+    }
     webRef.current?.injectJavaScript(`${js};true;`);
   };
 
@@ -223,21 +256,71 @@ export const EngineAHost = React.forwardRef<
     });
   };
 
+  const handleMessage = (raw: string) => {
+    try {
+      const m = JSON.parse(raw);
+      if (m.type === 'boot') {
+        bootedRef.current = true;
+        if (useNative && pendingJsRef.current.length) {
+          const queued = pendingJsRef.current.splice(0);
+          queued.forEach((js) => evalNativeBgWebView(js));
+        }
+        return;
+      }
+      if (m.type === 'state') {
+        if (m.code === 1) {
+          if (useNative) setNativeBgWakeLock(true);
+          propsRef.current.onPlaying(true);
+          propsRef.current.onBuffering(false);
+        } else if (m.code === 2) {
+          wantPlayRef.current = false;
+          if (useNative) setNativeBgWakeLock(false);
+          propsRef.current.onPlaying(false);
+          propsRef.current.onBuffering(false);
+        } else if (m.code === 3) {
+          propsRef.current.onBuffering(true);
+        } else if (m.code === 0) {
+          propsRef.current.onPlaying(false);
+          propsRef.current.onEnded();
+        }
+      } else if (m.type === 'prog') {
+        propsRef.current.onProgress(m.cur || 0, m.dur || 0);
+      } else if (m.type === 'err') {
+        wantPlayRef.current = false;
+        clearNudges();
+        if (useNative) setNativeBgWakeLock(false);
+        propsRef.current.onPlaying(false);
+        const why: Record<number, string> = {
+          2: 'bad video id',
+          5: 'player cannot play it (html5)',
+          100: 'video not found or private',
+          101: 'owner blocked embedding',
+          150: 'owner blocked embedding',
+          153: 'player setup error (referrer)',
+        };
+        propsRef.current.onError(`YouTube error ${m.code}: ${why[m.code] || 'unknown'}`);
+      }
+    } catch {}
+  };
+
   useImperativeHandle(ref, () => ({
     loadAndPlay: async (t: T, startSeconds = 0, autoplay = true) => {
       wantPlayRef.current = autoplay;
       clearNudges();
+      if (useNative) setNativeBgWakeLock(autoplay);
       run(`load(${JSON.stringify(t.id)}, ${Number(startSeconds) || 0}, ${autoplay ? 'true' : 'false'})`);
       if (autoplay) scheduleNudges([350, 900]);
     },
     play: async () => {
       wantPlayRef.current = true;
+      if (useNative) setNativeBgWakeLock(true);
       run('doPlay && doPlay()');
       scheduleNudges([220, 650]);
     },
     pause: async () => {
       wantPlayRef.current = false;
       clearNudges();
+      if (useNative) setNativeBgWakeLock(false);
       run('doPause && doPause()');
     },
     seekTo: async (s: number) => run(`player && player.seekTo && player.seekTo(${Number(s) || 0}, true)`),
@@ -246,6 +329,7 @@ export const EngineAHost = React.forwardRef<
     stop: async () => {
       wantPlayRef.current = false;
       clearNudges();
+      if (useNative) setNativeBgWakeLock(false);
       run('doStop && doStop()');
     },
     nudgeResume: () => {
@@ -253,7 +337,20 @@ export const EngineAHost = React.forwardRef<
     },
   }));
 
-  // Counteract Android WebView's automatic media pause when minimizing or locking the screen
+  // Mount native BackgroundWebView when available (new APK) so Android never freezes WebView in background
+  useEffect(() => {
+    if (!useNative) return;
+    bootedRef.current = false;
+    const sub = addNativeBgWebViewListener(handleMessage);
+    initNativeBgWebView(HTML, BASE_URL);
+    return () => {
+      sub.remove();
+      clearNudges();
+      destroyNativeBgWebView();
+    };
+  }, [useNative]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Counteract Android WebView pauses on background/screen-lock transitions
   useEffect(() => {
     const sub = AppState.addEventListener('change', (st) => {
       if ((st === 'background' || st === 'inactive') && wantPlayRef.current) {
@@ -265,15 +362,18 @@ export const EngineAHost = React.forwardRef<
     return () => {
       sub.remove();
       clearNudges();
-      run('doStop && doStop()');
+      if (!useNative) run('doStop && doStop()');
     };
-  }, []);
+  }, [useNative]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Native BackgroundWebView lives behind the Android DecorView; no RN WebView needed
+  if (useNative) return null;
 
   return (
     <View style={styles.hiddenWrap} pointerEvents="none" collapsable={false}>
       <WebView
         ref={webRef}
-        source={{ html: HTML, baseUrl: 'https://vibehai.us.ci' }}
+        source={{ html: HTML, baseUrl: BASE_URL }}
         originWhitelist={['*']}
         userAgent="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
         injectedJavaScriptBeforeContentLoaded={BEFORE_LOAD_JS}
@@ -286,43 +386,8 @@ export const EngineAHost = React.forwardRef<
         setSupportMultipleWindows={false}
         mixedContentMode="compatibility"
         style={styles.webview}
-        onMessage={(ev) => {
-          try {
-            const m = JSON.parse(ev.nativeEvent.data);
-            if (m.type === 'state') {
-              if (m.code === 1) {
-                props.onPlaying(true);
-                props.onBuffering(false);
-              } else if (m.code === 2) {
-                wantPlayRef.current = false;
-                props.onPlaying(false);
-                props.onBuffering(false);
-              } else if (m.code === 3) {
-                props.onBuffering(true);
-              } else if (m.code === 0) {
-                props.onPlaying(false);
-                props.onEnded();
-              }
-            } else if (m.type === 'prog') {
-              props.onProgress(m.cur || 0, m.dur || 0);
-            } else if (m.type === 'err') {
-              wantPlayRef.current = false;
-              clearNudges();
-              props.onPlaying(false);
-              const why: Record<number, string> = {
-                2: 'bad video id',
-                5: 'player cannot play it (html5)',
-                100: 'video not found or private',
-                101: 'owner blocked embedding',
-                150: 'owner blocked embedding',
-                153: 'player setup error (referrer)',
-              };
-              props.onError(`YouTube error ${m.code}: ${why[m.code] || 'unknown'}`);
-            }
-          } catch {}
-        }}
+        onMessage={(ev) => handleMessage(ev.nativeEvent.data)}
       />
-      {/* Solid dark mask matching app background so the 100%-opaque in-viewport WebView stays invisible */}
       <View style={styles.mask} pointerEvents="none" />
     </View>
   );

@@ -141,8 +141,8 @@ export default function HomeScreen() {
 
       {track && (
         <Pressable
-          style={styles.cont}
-          onPress={() => router.push('/(app)/now-playing')}
+          style={({ pressed }) => [styles.cont, pressed && styles.pressed]}
+          onPress={() => useAppStore.getState().setNowPlayingOpen(true)}
           onLongPress={() => setSongMenu({ t: track, i: idx, ctx: 'search' })}
         >
           <Image source={{ uri: track.thumb }} style={styles.contImg} contentFit="cover" />

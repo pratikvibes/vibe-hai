@@ -44,7 +44,7 @@ export function Empty({
   );
 }
 
-export function TrackRow({
+export const TrackRow = React.memo(function TrackRow({
   t,
   i,
   ctx,
@@ -59,20 +59,18 @@ export function TrackRow({
   dated?: boolean;
   trailing?: React.ReactNode;
 }) {
-  const curTrack = usePlayerStore((s) => s.queue[s.idx]);
-  const playing = usePlayerStore((s) => s.playing);
-  const likes = useAppStore((s) => s.likes);
+  const isCur = usePlayerStore((s) => s.queue[s.idx]?.id === t.id);
+  const playing = usePlayerStore((s) => s.playing && s.queue[s.idx]?.id === t.id);
+  const lk = useAppStore((s) => s.likes.some((l) => l.id === t.id));
   const toggleLike = useAppStore((s) => s.toggleLike);
   const setSongMenu = useAppStore((s) => s.setSongMenu);
   const setDownloadConfirmFor = useAppStore((s) => s.setDownloadConfirmFor);
   const setDownloadsOpen = useAppStore((s) => s.setDownloadsOpen);
-  const dlTask = useDownloadsStore((s) => s.tasks.find((d) => d.id === t.id));
-
-  const isCur = curTrack?.id === t.id;
-  const lk = likes.some((l) => l.id === t.id);
+  const dlStatus = useDownloadsStore((s) => s.tasks.find((d) => d.id === t.id)?.status);
+  const dlProgress = useDownloadsStore((s) => s.tasks.find((d) => d.id === t.id)?.progress ?? 0);
 
   const onDl = () => {
-    if (dlTask && (dlTask.status === 'queued' || dlTask.status === 'fetching' || dlTask.status === 'saving')) {
+    if (dlStatus === 'queued' || dlStatus === 'fetching' || dlStatus === 'saving') {
       setDownloadsOpen(true);
       return;
     }
@@ -131,13 +129,13 @@ export function TrackRow({
         }}
         hitSlop={6}
       >
-        {dlTask?.status === 'fetching' || dlTask?.status === 'saving' || dlTask?.status === 'queued' ? (
-          <Text style={styles.dlPct}>{dlTask.progress}%</Text>
+        {dlStatus === 'fetching' || dlStatus === 'saving' || dlStatus === 'queued' ? (
+          <Text style={styles.dlPct}>{dlProgress}%</Text>
         ) : (
           <Icon
-            n={dlTask?.status === 'done' ? 'check' : 'mp3'}
+            n={dlStatus === 'done' ? 'check' : 'mp3'}
             size={u(17)}
-            color={dlTask?.status === 'done' ? C.ok : C.text3}
+            color={dlStatus === 'done' ? C.ok : C.text3}
           />
         )}
       </Pressable>
@@ -154,7 +152,7 @@ export function TrackRow({
       </Pressable>
     </Pressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   empty: {

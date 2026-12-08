@@ -39,6 +39,7 @@ type AppState = {
 
   songMenu: SongMenuState;
   pickPlaylistFor: T | null;
+  nowPlayingOpen: boolean;
   activityOpen: boolean;
   unreadActivity: number;
   downloadsOpen: boolean;
@@ -68,6 +69,7 @@ type AppState = {
 
   setSongMenu: (m: SongMenuState) => void;
   setPickPlaylistFor: (t: T | null) => void;
+  setNowPlayingOpen: (v: boolean) => void;
   setActivityOpen: (v: boolean) => void;
   refreshActivityCount: () => Promise<void>;
   setUnreadActivity: (n: number) => void;
@@ -99,6 +101,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   songMenu: null,
   pickPlaylistFor: null,
+  nowPlayingOpen: false,
   activityOpen: false,
   unreadActivity: 0,
   downloadsOpen: false,
@@ -192,6 +195,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       listsReady: false,
       openListDetail: null,
       songMenu: null,
+      nowPlayingOpen: false,
     });
   },
 
@@ -285,6 +289,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setSongMenu: (songMenu) => set({ songMenu }),
   setPickPlaylistFor: (pickPlaylistFor) => set({ pickPlaylistFor }),
+  setNowPlayingOpen: (nowPlayingOpen) => set({ nowPlayingOpen }),
   setActivityOpen: (activityOpen) => set({ activityOpen }),
   refreshActivityCount: async () => {
     const d = await endpoints.activityCount();

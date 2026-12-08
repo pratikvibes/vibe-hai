@@ -1,11 +1,18 @@
 import React, { useEffect } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Redirect, Slot, router, usePathname } from 'expo-router';
+import { Redirect, Stack, router, usePathname } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
 import Icon from '@/components/Icon';
 import { LogoWordmark } from '@/components/Logo';
 import { UserAvatar } from '@/components/Cover';
 import MiniPlayer from '@/components/MiniPlayer';
+import NowPlayingSheet from '@/components/NowPlayingSheet';
 import { ToastBar } from '@/components/SeekAndToast';
 import { GlobalSheets } from '@/components/GlobalSheets';
 import PlayerHost from '@/player/PlayerHost';
@@ -31,21 +38,33 @@ export default function AppShellLayout() {
   const unreadActivity = useAppStore((s) => s.unreadActivity);
   const setActivityOpen = useAppStore((s) => s.setActivityOpen);
   const setDownloadsOpen = useAppStore((s) => s.setDownloadsOpen);
+  const reduceMotion = useAppStore((s) => s.reduceMotion);
   const toast = useAppStore((s) => s.toast);
   const toastAct = useAppStore((s) => s.toastAct);
 
   const initPlayerState = usePlayerStore((s) => s.initPlayerState);
-  const queue = usePlayerStore((s) => s.queue);
-  const idx = usePlayerStore((s) => s.idx);
-  const curTrack = queue[idx];
+  // Primitive selectors prevent the entire app shell from re-rendering on 500ms progress ticks
+  const hasTrack = usePlayerStore((s) => !!s.queue[s.idx]);
+  const qBadge = usePlayerStore((s) => {
+    let n = 0;
+    for (let i = s.idx + 1; i < s.queue.length; i++) {
+      if (!s.queue[i].auto) n++;
+    }
+    return n;
+  });
 
-  const dlTasks = useDownloadsStore((s) => s.tasks);
-  const activeDlCount = dlTasks.filter(
-    (t) => t.status === 'queued' || t.status === 'fetching' || t.status === 'saving'
-  ).length;
+  const activeDlCount = useDownloadsStore((s) => {
+    let n = 0;
+    for (let i = 0; i < s.tasks.length; i++) {
+      const st = s.tasks[i].status;
+      if (st === 'queued' || st === 'fetching' || st === 'saving') n++;
+    }
+    return n;
+  });
 
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
+  const sheetProgress = useSharedValue(0);
 
   useEffect(() => {
     if (authStatus === 'authed') {
@@ -53,12 +72,19 @@ export default function AppShellLayout() {
     }
   }, [authStatus, initPlayerState]);
 
+  const shellBackdropStyle = useAnimatedStyle(() => {
+    const scale = interpolate(sheetProgress.value, [0, 1], [1, 0.955], Extrapolation.CLAMP);
+    const radius = interpolate(sheetProgress.value, [0, 1], [0, 18], Extrapolation.CLAMP);
+    return {
+      transform: [{ scale }],
+      borderRadius: radius,
+    };
+  });
+
   if (authStatus !== 'authed') {
     return <Redirect href="/(auth)/login" />;
   }
 
-  const isFullscreenSheet = pathname === '/now-playing';
-  const qBadge = queue.filter((t, i) => i > idx && !t.auto).length;
   const tabBarHeight = u(58) + insets.bottom;
   const miniBottom = tabBarHeight + u(6);
 
@@ -73,12 +99,17 @@ export default function AppShellLayout() {
       ? 'queue'
       : 'more';
 
+  const tabAnim = reduceMotion ? 'none' : 'fade';
+  const pushAnim = reduceMotion ? 'none' : 'slide_from_right';
+  const riseAnim = reduceMotion ? 'none' : 'fade_from_bottom';
+  const modalAnim = reduceMotion ? 'none' : 'slide_from_bottom';
+
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
+    <View style={styles.outerRoot}>
       <PlayerHost />
 
-      {!isFullscreenSheet && (
-        <>
+      <Animated.View style={[styles.shellWrap, shellBackdropStyle]}>
+        <SafeAreaView style={styles.root} edges={['top']}>
           {!online && (
             <View style={styles.offlineBanner}>
               <Icon n="warn" size={u(15)} color={C.warn} />
@@ -111,21 +142,24 @@ export default function AppShellLayout() {
 
           {/* Top Bar */}
           <View style={styles.topBar}>
-            <Pressable onPress={() => router.replace('/(app)')}>
+            <Pressable
+              style={({ pressed }) => pressed && styles.pressed}
+              onPress={() => router.navigate('/(app)' as any)}
+            >
               <LogoWordmark height={u(28)} />
             </Pressable>
 
             <View style={styles.topRight}>
               <Pressable
-                style={styles.topIcon}
-                onPress={() => router.push('/(app)/search')}
+                style={({ pressed }) => [styles.topIcon, pressed && styles.pressed]}
+                onPress={() => router.navigate('/(app)/search' as any)}
                 hitSlop={6}
               >
                 <Icon n="search" size={u(21)} color={C.text} />
               </Pressable>
 
               <Pressable
-                style={styles.topIcon}
+                style={({ pressed }) => [styles.topIcon, pressed && styles.pressed]}
                 onPress={() => setDownloadsOpen(true)}
                 hitSlop={6}
               >
@@ -138,7 +172,7 @@ export default function AppShellLayout() {
               </Pressable>
 
               <Pressable
-                style={styles.topIcon}
+                style={({ pressed }) => [styles.topIcon, pressed && styles.pressed]}
                 onPress={() => setActivityOpen(true)}
                 hitSlop={6}
               >
@@ -146,28 +180,55 @@ export default function AppShellLayout() {
                 {unreadActivity > 0 && <View style={styles.bellDot} />}
               </Pressable>
 
-              <Pressable onPress={() => router.push('/(app)/more')} hitSlop={6}>
+              <Pressable
+                style={({ pressed }) => pressed && styles.pressed}
+                onPress={() => router.navigate('/(app)/more' as any)}
+                hitSlop={6}
+              >
                 <UserAvatar user={user} size={u(32)} />
               </Pressable>
             </View>
           </View>
-        </>
-      )}
 
-      {/* Main Content Stage */}
-      <View
-        style={[
-          styles.stage,
-          !isFullscreenSheet && {
-            paddingBottom: tabBarHeight + (curTrack ? u(66) : u(6)),
-          },
-        ]}
-      >
-        <Slot />
-      </View>
+          {/* Main Content Stage with smooth hardware-accelerated page transitions */}
+          <View
+            style={[
+              styles.stage,
+              {
+                paddingBottom: tabBarHeight + (hasTrack ? u(66) : u(6)),
+              },
+            ]}
+          >
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: C.bg1 },
+                animation: riseAnim,
+                animationDuration: 200,
+                gestureEnabled: true,
+              }}
+            >
+              <Stack.Screen name="index" options={{ animation: tabAnim }} />
+              <Stack.Screen name="liked" options={{ animation: tabAnim }} />
+              <Stack.Screen name="library" options={{ animation: tabAnim }} />
+              <Stack.Screen name="queue" options={{ animation: tabAnim }} />
+              <Stack.Screen name="more" options={{ animation: tabAnim }} />
+              <Stack.Screen name="search" options={{ animation: riseAnim }} />
+              <Stack.Screen name="lyrics" options={{ animation: riseAnim }} />
+              <Stack.Screen name="wrapped" options={{ animation: riseAnim }} />
+              <Stack.Screen name="now-playing" options={{ animation: 'none' }} />
+              <Stack.Screen name="playlist/[id]/index" options={{ animation: pushAnim }} />
+              <Stack.Screen name="playlist/[id]/edit" options={{ animation: modalAnim }} />
+              <Stack.Screen name="playlist/[id]/add" options={{ animation: modalAnim }} />
+              <Stack.Screen name="playlist/new" options={{ animation: modalAnim }} />
+              <Stack.Screen name="u/[username]" options={{ animation: pushAnim }} />
+              <Stack.Screen name="settings" options={{ animation: pushAnim }} />
+              <Stack.Screen name="import" options={{ animation: pushAnim }} />
+              <Stack.Screen name="help" options={{ animation: pushAnim }} />
+              <Stack.Screen name="info/[page]" options={{ animation: pushAnim }} />
+            </Stack>
+          </View>
 
-      {!isFullscreenSheet && (
-        <>
           <MiniPlayer bottomOffset={miniBottom} />
 
           {/* Bottom Tab Bar */}
@@ -177,8 +238,10 @@ export default function AppShellLayout() {
               return (
                 <Pressable
                   key={t.key}
-                  style={styles.tabItem}
-                  onPress={() => router.push(t.href as any)}
+                  style={({ pressed }) => [styles.tabItem, pressed && styles.tabPressed]}
+                  onPress={() => {
+                    if (!on) router.navigate(t.href as any);
+                  }}
                 >
                   <View style={styles.tabIconWrap}>
                     <Icon
@@ -198,19 +261,34 @@ export default function AppShellLayout() {
               );
             })}
           </View>
-        </>
-      )}
+        </SafeAreaView>
+      </Animated.View>
+
+      {/* Mobile-web-style full-screen NowPlaying slide-up overlay with blurred album backdrop */}
+      <NowPlayingSheet progress={sheetProgress} />
 
       <ToastBar msg={toast} act={toastAct} />
       <GlobalSheets />
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  outerRoot: {
+    flex: 1,
+    backgroundColor: '#000000',
+  },
+  shellWrap: {
+    flex: 1,
+    overflow: 'hidden',
+    backgroundColor: C.bg0,
+  },
   root: {
     flex: 1,
     backgroundColor: C.bg0,
+  },
+  pressed: {
+    opacity: 0.7,
   },
   offlineBanner: {
     flexDirection: 'row',
@@ -321,6 +399,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: u(2),
+  },
+  tabPressed: {
+    opacity: 0.72,
+    transform: [{ scale: 0.95 }],
   },
   tabIconWrap: {
     position: 'relative',

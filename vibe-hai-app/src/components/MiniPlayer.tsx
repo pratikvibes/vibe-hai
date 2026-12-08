@@ -1,7 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import React, { memo, useEffect, useRef } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { router } from 'expo-router';
 import Animated, {
   Easing,
   cancelAnimation,
@@ -15,23 +14,39 @@ import { useAppStore } from '@/state/appStore';
 import { usePlayerStore } from '@/state/playerStore';
 import { C, FONT, R, u } from '@/theme/tokens';
 
-export default function MiniPlayer({ bottomOffset }: { bottomOffset: number }) {
-  const track = usePlayerStore((s) => s.queue[s.idx]);
-  const playing = usePlayerStore((s) => s.playing);
+/** Isolated subscriber so 500ms progress ticks never re-render the rest of MiniPlayer. */
+const MiniProgressBar = memo(function MiniProgressBar() {
   const cur = usePlayerStore((s) => s.cur);
   const dur = usePlayerStore((s) => s.dur);
+  const pct = dur > 0 ? Math.min(100, Math.max(0, (cur / dur) * 100)) : 0;
+
+  return (
+    <View style={styles.progBg}>
+      <View style={[styles.progFill, { width: `${pct}%` }]} />
+    </View>
+  );
+});
+
+export default memo(function MiniPlayer({ bottomOffset }: { bottomOffset: number }) {
+  const track = usePlayerStore((s) => s.queue[s.idx]);
+  const playing = usePlayerStore((s) => s.playing);
   const toggle = usePlayerStore((s) => s.toggle);
   const next = usePlayerStore((s) => s.next);
   const prev = usePlayerStore((s) => s.prev);
   const reduceMotion = useAppStore((s) => s.reduceMotion);
-  const likes = useAppStore((s) => s.likes);
+  const liked = useAppStore((s) => (track ? s.likes.some((l) => l.id === track.id) : false));
   const toggleLike = useAppStore((s) => s.toggleLike);
+  const setNowPlayingOpen = useAppStore((s) => s.setNowPlayingOpen);
 
   const spin = useSharedValue(0);
 
   useEffect(() => {
     if (playing && !reduceMotion && track) {
-      spin.value = withRepeat(withTiming(spin.value + 360, { duration: 10000, easing: Easing.linear }), -1, false);
+      spin.value = withRepeat(
+        withTiming(spin.value + 360, { duration: 10000, easing: Easing.linear }),
+        -1,
+        false
+      );
     } else {
       cancelAnimation(spin);
     }
@@ -50,10 +65,10 @@ export default function MiniPlayer({ bottomOffset }: { bottomOffset: number }) {
         swiped.current = false;
       },
       onPanResponderRelease: (_e, g) => {
-        if (g.dy < -36 && Math.abs(g.dx) < 60) {
+        if (g.dy < -30 && Math.abs(g.dx) < 60) {
           swiped.current = true;
-          router.push('/now-playing');
-        } else if (Math.abs(g.dx) > 60 && Math.abs(g.dy) < 50) {
+          useAppStore.getState().setNowPlayingOpen(true);
+        } else if (Math.abs(g.dx) > 55 && Math.abs(g.dy) < 50) {
           swiped.current = true;
           if (g.dx < 0) next();
           else prev();
@@ -64,19 +79,14 @@ export default function MiniPlayer({ bottomOffset }: { bottomOffset: number }) {
 
   if (!track) return null;
 
-  const liked = likes.some((l) => l.id === track.id);
-  const pct = dur > 0 ? Math.min(100, Math.max(0, (cur / dur) * 100)) : 0;
-
   return (
     <View style={[styles.wrap, { bottom: bottomOffset }]} {...pan.panHandlers}>
-      <View style={styles.progBg}>
-        <View style={[styles.progFill, { width: `${pct}%` }]} />
-      </View>
+      <MiniProgressBar />
 
       <Pressable
-        style={styles.inner}
+        style={({ pressed }) => [styles.inner, pressed && styles.pressed]}
         onPress={() => {
-          if (!swiped.current) router.push('/now-playing');
+          if (!swiped.current) setNowPlayingOpen(true);
         }}
       >
         <View style={styles.artWrap}>
@@ -96,7 +106,7 @@ export default function MiniPlayer({ bottomOffset }: { bottomOffset: number }) {
         </View>
 
         <Pressable
-          style={styles.btn}
+          style={({ pressed }) => [styles.btn, pressed && styles.btnPressed]}
           onPress={(e) => {
             e.stopPropagation();
             toggleLike(track);
@@ -107,7 +117,7 @@ export default function MiniPlayer({ bottomOffset }: { bottomOffset: number }) {
         </Pressable>
 
         <Pressable
-          style={styles.btn}
+          style={({ pressed }) => [styles.btn, pressed && styles.btnPressed]}
           onPress={(e) => {
             e.stopPropagation();
             toggle();
@@ -119,7 +129,7 @@ export default function MiniPlayer({ bottomOffset }: { bottomOffset: number }) {
       </Pressable>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrap: {
@@ -156,6 +166,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: u(10),
     gap: u(10),
+  },
+  pressed: {
+    backgroundColor: C.bg3,
   },
   artWrap: {
     width: u(40),
@@ -202,5 +215,9 @@ const styles = StyleSheet.create({
     padding: u(7),
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  btnPressed: {
+    opacity: 0.65,
+    transform: [{ scale: 0.92 }],
   },
 });
