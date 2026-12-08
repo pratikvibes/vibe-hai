@@ -200,7 +200,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     autoBusy: false,
     ctxName: '',
     vol: 80,
-    engineMode: 'stream',
+    engineMode: 'iframe',
     lyr: null,
     offset: 0,
     lyricsLoading: false,
@@ -224,15 +224,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         if (rep === 'all' || rep === 'one') set({ repeat: rep });
         if (aut === '0') set({ autoplay: false });
         if (volS !== null) set({ vol: Number(volS) || 80 });
-        // v2: the hidden-WebView engine dies when the screen locks. Everybody moves to the native
-        // stream engine once; after that the user's own choice in Settings is respected.
-        if (eng2 === '1' && (engS === 'iframe' || engS === 'stream')) {
-          set({ engineMode: engS });
-        } else {
-          set({ engineMode: 'stream' });
-          AsyncStorage.setItem('vh_engine', 'stream').catch(() => {});
-          AsyncStorage.setItem('vh_engine_v2', '1').catch(() => {});
-        }
+        // YouTube player (same as the website) is the only playback engine.
+        set({ engineMode: 'iframe' });
+        AsyncStorage.setItem('vh_engine', 'iframe').catch(() => {});
 
         const d = await endpoints.getQueue();
         const items: T[] = d.items || [];
@@ -255,10 +249,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
     },
 
-    setEngineMode: (m) => {
-      set({ engineMode: m });
-      AsyncStorage.setItem('vh_engine', m).catch(() => {});
-      AsyncStorage.setItem('vh_engine_v2', '1').catch(() => {});
+    setEngineMode: () => {
+      set({ engineMode: 'iframe' });
     },
 
     setPlaying: (playing) => set({ playing }),
