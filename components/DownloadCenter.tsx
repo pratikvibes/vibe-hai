@@ -504,7 +504,119 @@ export function DlIconBtn({
   );
 }
 
-/** Snaptube-style MP3 quality bottom sheet + Playlist ZIP/Direct permission modal + Floating Download Drawer. */
+function TimelineSteps({ task }: { task: DlTask }) {
+  const attempts = task.attempts || [];
+  const hasWorked = attempts.some((a) => a.status === 'worked');
+  const busy =
+    task.status === 'resolving' ||
+    task.status === 'fetching' ||
+    task.status === 'encoding' ||
+    task.status === 'saving' ||
+    task.status === 'queued';
+
+  const deliveryStep: { label: string; status: 'trying' | 'worked' | 'failed'; detail?: string } | null =
+    task.status === 'done'
+      ? {
+          label: 'Saved to device',
+          status: 'worked',
+          detail: task.matchedSource ? `MP3 ready via ${formatSourceName(task.matchedSource)}` : 'MP3 saved with cover & tags',
+        }
+      : hasWorked && (task.status === 'fetching' || task.status === 'encoding' || task.status === 'saving')
+      ? {
+          label:
+            task.status === 'fetching'
+              ? `Downloading audio (${task.progress}%)`
+              : task.status === 'encoding'
+              ? `Adding cover & tags (${task.progress}%)`
+              : `Saving MP3 (${task.progress}%)`,
+          status: 'trying',
+        }
+      : null;
+
+  const nodes: { key: string; service: string; status: 'trying' | 'failed' | 'worked'; detail?: string }[] =
+    attempts.length > 0
+      ? [
+          ...attempts.map((a, idx) => ({
+            key: `${a.service}-${idx}`,
+            service: a.service,
+            status: a.status,
+            detail: a.detail,
+          })),
+          ...(deliveryStep
+            ? [{ key: '__delivery__', service: deliveryStep.label, status: deliveryStep.status, detail: deliveryStep.detail }]
+            : []),
+        ]
+      : busy
+      ? [
+          {
+            key: '__init__',
+            service: task.activeStage || 'Connecting to sources',
+            status: 'trying',
+            detail: 'Checking available audio providers',
+          },
+        ]
+      : task.status === 'error'
+      ? [
+          {
+            key: '__err__',
+            service: 'Download failed',
+            status: 'failed',
+            detail: task.error || 'Could not fetch MP3',
+          },
+        ]
+      : [];
+
+  if (!nodes.length) {
+    return <p className="dl-tl-empty">Waiting for source route...</p>;
+  }
+
+  return (
+    <ol className="dl-tl" aria-label="Download source timeline">
+      {nodes.map((node, idx) => {
+        const isLast = idx === nodes.length - 1;
+        return (
+          <li key={node.key} className={`dl-tl-item ${node.status}`}>
+            <div className="dl-tl-rail" aria-hidden="true">
+              <span className={`dl-tl-dot ${node.status}`}>
+                {node.status === 'worked' ? '✓' : node.status === 'failed' ? '✕' : ''}
+              </span>
+              {!isLast && <span className={`dl-tl-line ${node.status}`} />}
+            </div>
+            <div className="dl-tl-body">
+              <div className="dl-tl-row">
+                <b className="dl-tl-name">{node.service}</b>
+                <span className={`dl-tl-state ${node.status}`}>
+                  {node.status === 'worked' ? 'Worked' : node.status === 'failed' ? 'Failed' : 'Trying...'}
+                </span>
+              </div>
+              {node.detail && <p className="dl-tl-detail">{node.detail}</p>}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function summarizeAttempts(task: DlTask): string {
+  const list = task.attempts || [];
+  if (!list.length) return '';
+  const failed = list.filter((a) => a.status === 'failed').length;
+  const worked = list.find((a) => a.status === 'worked');
+  const trying = list.find((a) => a.status === 'trying');
+  if (trying) {
+    return failed > 0 ? `${failed} failed · Trying ${trying.service}` : `Trying ${trying.service}...`;
+  }
+  if (worked) {
+    return failed > 0 ? `${failed} failed · ${worked.service} worked` : `${worked.service} worked`;
+  }
+  if (failed > 0) {
+    return `${failed} ${failed === 1 ? 'source' : 'sources'} failed`;
+  }
+  return '';
+}
+
+/** Playlist ZIP/Direct modal + Floating Download Pill + Connected Dual-Panel PC Drawer & Mobile Accordion Drawer. */
 export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadManager> }) {
   const {
     listPrompt,
@@ -524,6 +636,27 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
 
   const [plMode, setPlMode] = useState<'zip' | 'direct'>('zip');
   const [permOk, setPermOk] = useState(true);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [sidecarOpen, setSidecarOpen] = useState(true);
+  const lastTopKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const topKey = tasks[0]?.key || null;
+    if (topKey && topKey !== lastTopKeyRef.current) {
+      lastTopKeyRef.current = topKey;
+      setSelectedKey(topKey);
+      setSidecarOpen(true);
+      return;
+    }
+    if (!topKey) {
+      lastTopKeyRef.current = null;
+      setSelectedKey(null);
+      return;
+    }
+    if (selectedKey && !tasks.some((t) => t.key === selectedKey)) {
+      setSelectedKey(topKey);
+    }
+  }, [tasks, selectedKey]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -548,6 +681,10 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
   const hasVisibleQueue = tasks.length > 0 || !!batch;
   const batchRunning = batch && (batch.status === 'running' || batch.status === 'paused' || batch.status === 'zipping');
 
+  const inspectedTask =
+    (selectedKey ? tasks.find((t) => t.key === selectedKey) : null) || activeTasks[0] || tasks[0] || null;
+  const showSidecar = !!inspectedTask && sidecarOpen;
+
   const totalPlaylistSecs = listPrompt
     ? listPrompt.tracks.reduce((sum, t) => sum + (t.duration > 0 ? t.duration : 210), 0)
     : 0;
@@ -555,8 +692,7 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
 
   return createPortal(
     <>
-
-      {/* 2. Playlist Permission & ZIP vs Direct Dialog */}
+      {/* 1. Playlist Permission & ZIP vs Direct Dialog */}
       {listPrompt && (
         <div className="dl-scrim" onMouseDown={() => setListPrompt(null)} role="presentation">
           <section
@@ -638,7 +774,7 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
         </div>
       )}
 
-      {/* 3. Floating Active Downloads Pill */}
+      {/* 2. Floating Active Downloads Pill */}
       {hasVisibleQueue && !drawerOpen && (
         <button
           type="button"
@@ -668,153 +804,221 @@ export function DownloadOverlays({ mgr }: { mgr: ReturnType<typeof useDownloadMa
         </button>
       )}
 
-      {/* 4. Expandable Downloads Queue Drawer */}
+      {/* 3. Expandable Downloads Queue Drawer + Connected PC Sidecar Vertical Timeline */}
       {drawerOpen && (
         <div className="dl-scrim" onMouseDown={() => setDrawerOpen(false)} role="presentation">
-          <section
-            className="dl-sheet drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Downloads queue"
-            onMouseDown={(e) => e.stopPropagation()}
-          >
-            <div className="dl-grab" aria-hidden="true" />
-            <header className="dl-dhead">
-              <div>
-                <h3>MP3 Downloads</h3>
-                <p>
-                  {activeTasks.length
-                    ? `${activeTasks.length} active`
-                    : `${tasks.filter((t) => t.status === 'done').length} completed`}
-                </p>
-              </div>
-              <div className="dl-dhead-act">
-                {tasks.some((t) => t.status === 'done' || t.status === 'error' || t.status === 'canceled') && (
-                  <button type="button" className="qclear" onClick={clearCompleted}>
-                    Clear done
+          <div className={'dl-stage' + (showSidecar ? ' paired' : '')} onMouseDown={(e) => e.stopPropagation()}>
+            <section
+              className="dl-sheet drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Downloads queue"
+            >
+              <div className="dl-grab" aria-hidden="true" />
+              <header className="dl-dhead">
+                <div>
+                  <h3>MP3 Downloads</h3>
+                  <p>
+                    {activeTasks.length
+                      ? `${activeTasks.length} active`
+                      : `${tasks.filter((t) => t.status === 'done').length} completed`}
+                  </p>
+                </div>
+                <div className="dl-dhead-act">
+                  {tasks.length > 0 && !showSidecar && (
+                    <button
+                      type="button"
+                      className="qclear dl-pc-only"
+                      onClick={() => {
+                        if (!selectedKey && tasks[0]) setSelectedKey(tasks[0].key);
+                        setSidecarOpen(true);
+                      }}
+                    >
+                      Source log
+                    </button>
+                  )}
+                  {tasks.some((t) => t.status === 'done' || t.status === 'error' || t.status === 'canceled') && (
+                    <button type="button" className="qclear" onClick={clearCompleted}>
+                      Clear done
+                    </button>
+                  )}
+                  <button type="button" className="ib" onClick={() => setDrawerOpen(false)} aria-label="Minimize">
+                    <Icon n="down" size={18} />
                   </button>
-                )}
-                <button type="button" className="ib" onClick={() => setDrawerOpen(false)} aria-label="Minimize">
-                  <Icon n="down" size={18} />
-                </button>
-              </div>
-            </header>
-
-            {batch && (
-              <div className="dl-batch">
-                <div className="dl-batch-top">
-                  <div>
-                    <b>{batch.name}</b>
-                    <span>
-                      {batch.mode === 'zip' ? 'ZIP archive' : 'Direct MP3s'} · {batch.bitrate}k · {batch.done}/{batch.total}
-                      {batch.failed > 0 ? ` (${batch.failed} skipped)` : ''}
-                    </span>
-                  </div>
-                  <div className="dl-batch-btns">
-                    {batch.status === 'running' && (
-                      <button type="button" className="btn sm" onClick={pauseBatch}>
-                        Pause
-                      </button>
-                    )}
-                    {batch.status === 'paused' && (
-                      <button type="button" className="btn sm solid" onClick={resumeBatch}>
-                        Resume
-                      </button>
-                    )}
-                    {(batch.status === 'running' || batch.status === 'paused') && (
-                      <button type="button" className="btn sm danger" onClick={cancelBatch}>
-                        Cancel
-                      </button>
-                    )}
-                  </div>
                 </div>
-                <div className="meter">
-                  <i
-                    style={{
-                      width:
-                        (batch.status === 'zipping'
-                          ? batch.zipProgress
-                          : Math.round(((batch.done + batch.failed) / Math.max(1, batch.total)) * 100)) + '%',
-                    }}
-                  />
-                </div>
-              </div>
-            )}
+              </header>
 
-            <div className="dl-list">
-              {!tasks.length && !batch && (
-                <p className="mute pad">Tap the MP3 icon on any song or playlist to save it offline.</p>
-              )}
-              {tasks.map((t) => {
-                const busy =
-                  t.status === 'resolving' ||
-                  t.status === 'fetching' ||
-                  t.status === 'encoding' ||
-                  t.status === 'saving' ||
-                  t.status === 'queued';
-                return (
-                  <div key={t.key} className="dl-item">
-                    <img src={t.track.thumb} alt="" width={40} height={40} />
-                    <div className={'dl-item-info' + (t.status === 'error' ? ' err-wrap' : '')}>
-                      <b>{t.track.title}</b>
+              {batch && (
+                <div className="dl-batch">
+                  <div className="dl-batch-top">
+                    <div>
+                      <b>{batch.name}</b>
                       <span>
-                        {t.status === 'resolving'
-                          ? t.activeStage || `Finding audio ${t.progress}%`
-                          : t.status === 'fetching'
-                          ? `Downloading ${t.progress}%`
-                          : t.status === 'encoding'
-                          ? `Adding cover & tags ${t.progress}%`
-                          : t.status === 'saving'
-                          ? `Saving to device ${t.progress}%`
-                          : t.status === 'done'
-                          ? t.matchedSource
-                            ? `Saved via ${formatSourceName(t.matchedSource)}`
-                            : 'Saved'
-                          : t.status === 'canceled'
-                          ? 'Canceled'
-                          : t.error || 'Failed'}
+                        {batch.mode === 'zip' ? 'ZIP archive' : 'Direct MP3s'} · {batch.done}/{batch.total}
+                        {batch.failed > 0 ? ` (${batch.failed} skipped)` : ''}
                       </span>
-                      {t.attempts && t.attempts.length > 0 && (
-                        <div className="dl-trace" aria-label="Download source attempts">
-                          {t.attempts.map((st) => (
-                            <span
-                              key={st.service}
-                              className={`dl-step ${st.status}`}
-                              title={st.detail || ''}
-                            >
-                              {st.status === 'worked' ? '✓' : st.status === 'failed' ? '✕' : '•'}{' '}
-                              {st.service}{' '}
-                              {st.status === 'worked' ? 'worked' : st.status === 'failed' ? 'failed' : 'trying...'}
-                            </span>
-                          ))}
-                        </div>
+                    </div>
+                    <div className="dl-batch-btns">
+                      {batch.status === 'running' && (
+                        <button type="button" className="btn sm" onClick={pauseBatch}>
+                          Pause
+                        </button>
                       )}
-                      {busy && (
-                        <div className="meter thin">
-                          <i style={{ width: `${t.progress}%` }} />
+                      {batch.status === 'paused' && (
+                        <button type="button" className="btn sm solid" onClick={resumeBatch}>
+                          Resume
+                        </button>
+                      )}
+                      {(batch.status === 'running' || batch.status === 'paused') && (
+                        <button type="button" className="btn sm danger" onClick={cancelBatch}>
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="meter">
+                    <i
+                      style={{
+                        width:
+                          (batch.status === 'zipping'
+                            ? batch.zipProgress
+                            : Math.round(((batch.done + batch.failed) / Math.max(1, batch.total)) * 100)) + '%',
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="dl-list">
+                {!tasks.length && !batch && (
+                  <p className="mute pad">Tap the MP3 icon on any song or playlist to save it offline.</p>
+                )}
+                {tasks.map((t) => {
+                  const busy =
+                    t.status === 'resolving' ||
+                    t.status === 'fetching' ||
+                    t.status === 'encoding' ||
+                    t.status === 'saving' ||
+                    t.status === 'queued';
+                  const isSelected = inspectedTask?.key === t.key;
+                  const isMobileOpen = selectedKey === t.key;
+                  const summary = summarizeAttempts(t);
+                  return (
+                    <div key={t.key} className={'dl-item-wrap' + (isSelected ? ' sel' : '')}>
+                      <div
+                        className="dl-item"
+                        role="button"
+                        tabIndex={0}
+                        aria-expanded={isMobileOpen}
+                        onClick={() => {
+                          if (typeof window !== 'undefined' && window.innerWidth < 760) {
+                            setSelectedKey((prev) => (prev === t.key ? null : t.key));
+                          } else {
+                            setSelectedKey(t.key);
+                            setSidecarOpen(true);
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            if (typeof window !== 'undefined' && window.innerWidth < 760) {
+                              setSelectedKey((prev) => (prev === t.key ? null : t.key));
+                            } else {
+                              setSelectedKey(t.key);
+                              setSidecarOpen(true);
+                            }
+                          }
+                        }}
+                      >
+                        <img src={t.track.thumb} alt="" width={40} height={40} />
+                        <div className={'dl-item-info' + (t.status === 'error' ? ' err-wrap' : '')}>
+                          <b>{t.track.title}</b>
+                          <span>
+                            {t.status === 'resolving'
+                              ? summary || t.activeStage || `Finding audio ${t.progress}%`
+                              : t.status === 'fetching'
+                              ? `Downloading ${t.progress}%`
+                              : t.status === 'encoding'
+                              ? `Adding cover & tags ${t.progress}%`
+                              : t.status === 'saving'
+                              ? `Saving to device ${t.progress}%`
+                              : t.status === 'done'
+                              ? summary || (t.matchedSource ? `Saved via ${formatSourceName(t.matchedSource)}` : 'Saved')
+                              : t.status === 'canceled'
+                              ? 'Canceled'
+                              : summary || t.error || 'Failed'}
+                          </span>
+                          {busy && (
+                            <div className="meter thin">
+                              <i style={{ width: `${t.progress}%` }} />
+                            </div>
+                          )}
+                        </div>
+                        <div className="dl-item-act" onClick={(e) => e.stopPropagation()}>
+                          {busy ? (
+                            <button type="button" className="ib" onClick={() => cancelTask(t.key)} aria-label="Cancel download">
+                              <Icon n="x" size={16} />
+                            </button>
+                          ) : t.status === 'error' || t.status === 'canceled' ? (
+                            <button type="button" className="btn sm" onClick={() => retryTask(t)}>
+                              Retry
+                            </button>
+                          ) : (
+                            <span className="dl-done-ic" aria-label="Saved">
+                              <Icon n="check" size={18} />
+                            </span>
+                          )}
+                          <span className={'dl-chev' + (isMobileOpen ? ' open' : '')} aria-hidden="true">
+                            <Icon n="down" size={14} />
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Mobile Web inline collapsible vertical timeline */}
+                      {isMobileOpen && (
+                        <div className="dl-inline-tl">
+                          <TimelineSteps task={t} />
                         </div>
                       )}
                     </div>
-                    {busy ? (
-                      <button type="button" className="ib" onClick={() => cancelTask(t.key)} aria-label="Cancel download">
-                        <Icon n="x" size={16} />
-                      </button>
-                    ) : t.status === 'error' || t.status === 'canceled' ? (
-                      <div className="dl-item-act">
-                        <button type="button" className="btn sm" onClick={() => retryTask(t)}>
-                          Retry
-                        </button>
-                      </div>
-                    ) : (
-                      <span className="dl-done-ic" aria-label="Saved">
-                        <Icon n="check" size={18} />
-                      </span>
-                    )}
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Connected PC Right-Side Vertical Timeline Pop-up */}
+            {showSidecar && inspectedTask && (
+              <>
+                <div className="dl-bridge" aria-hidden="true">
+                  <span />
+                </div>
+                <aside className="dl-sidecar" aria-label="Live download source timeline">
+                  <header className="dl-side-head">
+                    <img src={inspectedTask.track.thumb} alt="" width={36} height={36} />
+                    <div className="dl-side-meta">
+                      <h4>{inspectedTask.track.title}</h4>
+                      <p>
+                        {inspectedTask.attempts?.length
+                          ? `Source timeline · ${inspectedTask.attempts.length} ${inspectedTask.attempts.length === 1 ? 'source checked' : 'sources checked'}`
+                          : 'Source timeline'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="ib"
+                      onClick={() => setSidecarOpen(false)}
+                      aria-label="Hide source timeline"
+                    >
+                      <Icon n="x" size={16} />
+                    </button>
+                  </header>
+                  <div className="dl-side-body">
+                    <TimelineSteps task={inspectedTask} />
                   </div>
-                );
-              })}
-            </div>
-          </section>
+                </aside>
+              </>
+            )}
+          </div>
         </div>
       )}
     </>,

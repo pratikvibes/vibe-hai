@@ -1,10 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Animated,
+  LayoutAnimation,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  UIManager,
   View,
 } from 'react-native';
 import { Image } from 'expo-image';
@@ -16,9 +20,181 @@ import { MAX_LIST } from '@/api/types';
 import { endpoints } from '@/api/endpoints';
 import { getMergedLists, useAppStore } from '@/state/appStore';
 import { usePlayerStore } from '@/state/playerStore';
-import { formatSourceName, useDownloadsStore } from '@/state/downloadsStore';
+import { formatSourceName, useDownloadsStore, type DlTask } from '@/state/downloadsStore';
 import { SkelBox } from './Skeletons';
 import { C, FONT, R, u } from '@/theme/tokens';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  try {
+    UIManager.setLayoutAnimationEnabledExperimental(true);
+  } catch {}
+}
+
+function TryingPulseDot() {
+  const pulse = useRef(new Animated.Value(0.6)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 580, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0.55, duration: 580, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  return (
+    <Animated.View
+      style={[
+        styles.tlPulseInner,
+        {
+          opacity: pulse,
+          transform: [{ scale: pulse.interpolate({ inputRange: [0.55, 1], outputRange: [0.82, 1.12] }) }],
+        },
+      ]}
+    />
+  );
+}
+
+function summarizeTaskAttempts(t: DlTask): string {
+  const list = t.attempts || [];
+  if (!list.length) return '';
+  const failed = list.filter((a) => a.status === 'failed').length;
+  const worked = list.find((a) => a.status === 'worked');
+  const trying = list.find((a) => a.status === 'trying');
+  if (trying) {
+    return failed > 0 ? `${failed} failed · Trying ${trying.service}` : `Trying ${trying.service}...`;
+  }
+  if (worked) {
+    return failed > 0 ? `${failed} failed · ${worked.service} worked` : `${worked.service} worked`;
+  }
+  if (failed > 0) {
+    return `${failed} ${failed === 1 ? 'source' : 'sources'} failed`;
+  }
+  return '';
+}
+
+function MobileTimeline({ task }: { task: DlTask }) {
+  const attempts = task.attempts || [];
+  const hasWorked = attempts.some((a) => a.status === 'worked');
+  const busy = task.status === 'queued' || task.status === 'fetching' || task.status === 'saving';
+
+  const deliveryNode: { key: string; service: string; status: 'trying' | 'failed' | 'worked'; detail?: string } | null =
+    task.status === 'done'
+      ? {
+          key: '__saved__',
+          service: 'Saved to device',
+          status: 'worked',
+          detail: task.savedPath || 'Downloads/Vibe Hai',
+        }
+      : hasWorked && (task.status === 'fetching' || task.status === 'saving')
+      ? {
+          key: '__saving__',
+          service:
+            task.status === 'saving'
+              ? 'Saving to Downloads/Vibe Hai'
+              : `Downloading audio (${task.progress}%)`,
+          status: 'trying',
+        }
+      : null;
+
+  const nodes: { key: string; service: string; status: 'trying' | 'failed' | 'worked'; detail?: string }[] =
+    attempts.length > 0
+      ? [
+          ...attempts.map((a, idx) => ({
+            key: `${a.service}-${idx}`,
+            service: a.service,
+            status: a.status,
+            detail: a.detail,
+          })),
+          ...(deliveryNode ? [deliveryNode] : []),
+        ]
+      : busy
+      ? [
+          {
+            key: '__connect__',
+            service: task.stageText || 'Connecting to sources',
+            status: 'trying',
+            detail: 'Checking available audio providers',
+          },
+        ]
+      : task.status === 'error'
+      ? [
+          {
+            key: '__err__',
+            service: 'Download failed',
+            status: 'failed',
+            detail: task.error || 'Could not fetch MP3',
+          },
+        ]
+      : [];
+
+  if (!nodes.length) return null;
+
+  return (
+    <View style={styles.tlBox}>
+      {nodes.map((node, idx) => {
+        const isLast = idx === nodes.length - 1;
+        return (
+          <View key={node.key} style={styles.tlRow}>
+            <View style={styles.tlRail}>
+              <View
+                style={[
+                  styles.tlDot,
+                  node.status === 'failed' && styles.tlDotFailed,
+                  node.status === 'trying' && styles.tlDotTrying,
+                  node.status === 'worked' && styles.tlDotWorked,
+                ]}
+              >
+                {node.status === 'worked' ? (
+                  <Text style={[styles.tlGlyph, { color: C.ok }]}>✓</Text>
+                ) : node.status === 'failed' ? (
+                  <Text style={[styles.tlGlyph, { color: C.danger }]}>✕</Text>
+                ) : (
+                  <TryingPulseDot />
+                )}
+              </View>
+              {!isLast && (
+                <View
+                  style={[
+                    styles.tlLine,
+                    node.status === 'worked' && styles.tlLineWorked,
+                    node.status === 'failed' && styles.tlLineFailed,
+                  ]}
+                />
+              )}
+            </View>
+            <View style={[styles.tlBody, isLast && { paddingBottom: 0 }]}>
+              <View style={styles.tlHead}>
+                <Text
+                  style={[styles.tlName, node.status === 'failed' && { color: C.text2 }]}
+                  numberOfLines={1}
+                >
+                  {node.service}
+                </Text>
+                <Text
+                  style={[
+                    styles.tlState,
+                    node.status === 'failed' && { color: C.danger },
+                    node.status === 'trying' && { color: C.accent },
+                    node.status === 'worked' && { color: C.ok },
+                  ]}
+                >
+                  {node.status === 'worked' ? 'Worked' : node.status === 'failed' ? 'Failed' : 'Trying...'}
+                </Text>
+              </View>
+              {!!node.detail && (
+                <Text style={styles.tlDetail} numberOfLines={2}>
+                  {node.detail}
+                </Text>
+              )}
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
 
 function SheetBackdrop({
   visible,
@@ -77,6 +253,30 @@ export function GlobalSheets() {
 
   const insets = useSafeAreaInsets();
   const [actItems, setActItems] = useState<any[] | null>(null);
+  const [expandedDlId, setExpandedDlId] = useState<string | null>(null);
+  const lastTopDlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const topId = tasks[0]?.id || null;
+    if (topId && topId !== lastTopDlRef.current) {
+      lastTopDlRef.current = topId;
+      setExpandedDlId(topId);
+      return;
+    }
+    if (!topId) {
+      lastTopDlRef.current = null;
+      setExpandedDlId(null);
+      return;
+    }
+    if (expandedDlId && !tasks.some((t) => t.id === expandedDlId)) {
+      setExpandedDlId(topId);
+    }
+  }, [tasks, expandedDlId]);
+
+  const toggleDlExpand = (id: string) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setExpandedDlId((prev) => (prev === id ? null : id));
+  };
 
   useEffect(() => {
     if (!activityOpen) return;
@@ -201,84 +401,75 @@ export function GlobalSheets() {
         <View style={styles.rowBetween}>
           <Text style={styles.sheetTitle}>Downloads</Text>
           {tasks.some((t) => t.status === 'done' || t.status === 'error') && (
-            <Pressable onPress={clearFinished}>
+            <Pressable onPress={clearFinished} hitSlop={8}>
               <Text style={styles.linkText}>Clear finished</Text>
             </Pressable>
           )}
         </View>
-        <ScrollView style={{ maxHeight: u(380) }}>
+        <ScrollView style={{ maxHeight: u(420) }} contentContainerStyle={{ gap: u(8), paddingBottom: u(4) }}>
           {!tasks.length ? (
             <Text style={styles.muteText}>No downloads yet. Tap the MP3 icon on any song.</Text>
           ) : (
-            tasks.map((t) => (
-              <View key={t.id} style={styles.dlRow}>
-                <Image source={{ uri: t.track.thumb }} style={styles.songImg} contentFit="cover" />
-                <View style={{ flex: 1, minWidth: 0, gap: u(4) }}>
-                  <Text style={styles.songTitle} numberOfLines={1}>{t.track.title}</Text>
-                  <Text style={[styles.songSub, t.status === 'error' && { color: C.danger }]} numberOfLines={2}>
-                    {t.status === 'queued' && 'Queued...'}
-                    {t.status === 'fetching' && (t.stageText || `Downloading · ${t.progress}%`)}
-                    {t.status === 'saving' && (t.stageText || 'Saving to Downloads/Vibe Hai...')}
-                    {t.status === 'paused' && `Paused · ${t.progress}%`}
-                    {t.status === 'done' &&
-                      (t.matchedSource
-                        ? `Matched from ${formatSourceName(t.matchedSource)}${t.matchedTitle ? ': ' + t.matchedTitle : ''}`
-                        : `Saved · ${t.savedPath || 'Downloads/Vibe Hai'}`)}
-                    {t.status === 'error' && (t.error || 'Download failed')}
-                  </Text>
-                  {!!t.attempts?.length && (
-                    <View style={styles.traceWrap}>
-                      {t.attempts.map((st, idx) => (
-                        <View
-                          key={`${st.service}-${idx}`}
-                          style={[
-                            styles.traceChip,
-                            st.status === 'failed' && styles.traceFailed,
-                            st.status === 'trying' && styles.traceTrying,
-                            st.status === 'worked' && styles.traceWorked,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.traceTxt,
-                              st.status === 'failed' && { color: C.danger },
-                              st.status === 'trying' && { color: C.accent },
-                              st.status === 'worked' && { color: C.ok },
-                            ]}
-                          >
-                            {st.status === 'worked'
-                              ? `✓ ${st.service} worked`
-                              : st.status === 'failed'
-                              ? `✕ ${st.service} failed`
-                              : `• ${st.service} trying...`}
-                          </Text>
+            tasks.map((t) => {
+              const isOpen = expandedDlId === t.id;
+              const isBusy = t.status === 'queued' || t.status === 'fetching' || t.status === 'saving';
+              const summary = summarizeTaskAttempts(t);
+              return (
+                <View key={t.id} style={[styles.dlCard, isOpen && styles.dlCardOpen]}>
+                  <Pressable
+                    style={styles.dlRow}
+                    onPress={() => toggleDlExpand(t.id)}
+                  >
+                    <Image source={{ uri: t.track.thumb }} style={styles.songImg} contentFit="cover" />
+                    <View style={{ flex: 1, minWidth: 0, gap: u(3) }}>
+                      <Text style={styles.songTitle} numberOfLines={1}>{t.track.title}</Text>
+                      <Text style={[styles.songSub, t.status === 'error' && { color: C.danger }]} numberOfLines={1}>
+                        {t.status === 'queued' && 'Queued...'}
+                        {t.status === 'fetching' && (summary || t.stageText || `Downloading · ${t.progress}%`)}
+                        {t.status === 'saving' && (t.stageText || 'Saving to Downloads/Vibe Hai...')}
+                        {t.status === 'paused' && `Paused · ${t.progress}%`}
+                        {t.status === 'done' &&
+                          (summary ||
+                            (t.matchedSource
+                              ? `Saved via ${formatSourceName(t.matchedSource)}`
+                              : `Saved · ${t.savedPath || 'Downloads/Vibe Hai'}`))}
+                        {t.status === 'error' && (summary || t.error || 'Download failed')}
+                      </Text>
+                      {isBusy && (
+                        <View style={styles.dlMeter}>
+                          <View style={[styles.dlMeterFill, { width: `${Math.max(6, Math.min(100, t.progress))}%` }]} />
                         </View>
-                      ))}
+                      )}
                     </View>
-                  )}
-                  {t.status === 'error' && (
-                    <View style={styles.dlErrAct}>
-                      <Pressable style={styles.miniBtn} onPress={() => retryTask(t.id, false)}>
-                        <Text style={styles.miniBtnTxt}>Retry</Text>
+                    <View style={styles.dlRowActions}>
+                      {t.status === 'fetching' && t.resumable && (
+                        <Pressable onPress={() => pauseTask(t.id)} hitSlop={8}>
+                          <Icon n="pause" size={u(17)} color={C.text2} />
+                        </Pressable>
+                      )}
+                      {t.status === 'paused' && (
+                        <Pressable onPress={() => resumeTask(t.id)} hitSlop={8}>
+                          <Icon n="play" solid size={u(17)} color={C.accent} />
+                        </Pressable>
+                      )}
+                      {t.status === 'error' && (
+                        <Pressable style={styles.miniBtn} onPress={() => retryTask(t.id, false)} hitSlop={4}>
+                          <Text style={styles.miniBtnTxt}>Retry</Text>
+                        </Pressable>
+                      )}
+                      {t.status === 'done' && (
+                        <Icon n="check" size={u(17)} color={C.ok} />
+                      )}
+                      <Pressable onPress={() => cancelTask(t.id)} hitSlop={8}>
+                        <Icon n="x" size={u(17)} color={C.text3} />
                       </Pressable>
+                      <Icon n={isOpen ? 'up' : 'down'} size={u(15)} color={isOpen ? C.text : C.text3} />
                     </View>
-                  )}
+                  </Pressable>
+                  {isOpen && <MobileTimeline task={t} />}
                 </View>
-                {t.status === 'fetching' && t.resumable && (
-                  <Pressable onPress={() => pauseTask(t.id)} hitSlop={8}>
-                    <Icon n="pause" size={u(18)} color={C.text2} />
-                  </Pressable>
-                )}
-                {t.status === 'paused' && (
-                  <Pressable onPress={() => resumeTask(t.id)} hitSlop={8}>
-                    <Icon n="play" solid size={u(18)} color={C.accent} />
-                  </Pressable>
-                )}
-                <Pressable onPress={() => cancelTask(t.id)} hitSlop={8}>
-                  <Icon n="x" size={u(18)} color={C.text3} />
-                </Pressable>
-              </View>
-            ))
+              );
+            })
           )}
         </ScrollView>
       </SheetBackdrop>
@@ -547,50 +738,132 @@ const styles = StyleSheet.create({
     fontFamily: FONT.semi,
     fontSize: u(13),
   },
-  dlRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: u(10),
-    paddingVertical: u(10),
-    borderBottomWidth: 1,
-    borderBottomColor: C.line,
-  },
-  traceWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: u(5),
-    marginTop: u(2),
-  },
-  traceChip: {
-    paddingHorizontal: u(7),
-    paddingVertical: u(2),
-    borderRadius: u(5),
+  dlCard: {
+    borderRadius: R.card,
+    backgroundColor: C.bg1,
     borderWidth: 1,
     borderColor: C.line,
-    backgroundColor: C.bg3,
+    overflow: 'hidden',
   },
-  traceFailed: {
-    borderColor: 'rgba(255, 107, 107, 0.35)',
-    backgroundColor: 'rgba(255, 107, 107, 0.1)',
+  dlCardOpen: {
+    borderColor: 'rgba(244, 86, 106, 0.42)',
   },
-  traceTrying: {
-    borderColor: 'rgba(244, 86, 106, 0.4)',
-    backgroundColor: 'rgba(244, 86, 106, 0.12)',
+  dlRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: u(10),
+    paddingHorizontal: u(10),
+    paddingVertical: u(10),
+    minHeight: u(60),
   },
-  traceWorked: {
-    borderColor: 'rgba(47, 194, 168, 0.4)',
-    backgroundColor: 'rgba(47, 194, 168, 0.12)',
+  dlRowActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: u(8),
   },
-  traceTxt: {
+  dlMeter: {
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: C.bg4,
+    overflow: 'hidden',
+    marginTop: u(3),
+  },
+  dlMeterFill: {
+    height: '100%',
+    borderRadius: 2,
+    backgroundColor: C.accent,
+  },
+  tlBox: {
+    borderTopWidth: 1,
+    borderTopColor: C.line,
+    backgroundColor: C.bg0,
+    paddingHorizontal: u(12),
+    paddingVertical: u(12),
+  },
+  tlRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: u(10),
+  },
+  tlRail: {
+    width: u(20),
+    alignItems: 'center',
+  },
+  tlDot: {
+    width: u(18),
+    height: u(18),
+    borderRadius: u(9),
+    borderWidth: 1.5,
+    borderColor: C.lineStrong,
+    backgroundColor: C.bg2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  tlDotFailed: {
+    borderColor: 'rgba(255, 107, 107, 0.55)',
+    backgroundColor: 'rgba(255, 107, 107, 0.12)',
+  },
+  tlDotTrying: {
+    borderColor: C.accent,
+    backgroundColor: 'rgba(244, 86, 106, 0.16)',
+  },
+  tlDotWorked: {
+    borderColor: 'rgba(47, 194, 168, 0.65)',
+    backgroundColor: 'rgba(47, 194, 168, 0.16)',
+  },
+  tlPulseInner: {
+    width: u(7),
+    height: u(7),
+    borderRadius: u(4),
+    backgroundColor: C.accent,
+  },
+  tlGlyph: {
+    fontFamily: FONT.bold,
+    fontSize: u(10),
+    lineHeight: u(12),
+  },
+  tlLine: {
+    width: 1.5,
+    flex: 1,
+    minHeight: u(14),
+    marginVertical: 3,
+    backgroundColor: C.line,
+  },
+  tlLineWorked: {
+    backgroundColor: 'rgba(47, 194, 168, 0.45)',
+  },
+  tlLineFailed: {
+    backgroundColor: 'rgba(255, 107, 107, 0.24)',
+  },
+  tlBody: {
+    flex: 1,
+    minWidth: 0,
+    paddingBottom: u(12),
+  },
+  tlHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: u(8),
+  },
+  tlName: {
+    flex: 1,
+    color: C.text,
+    fontFamily: FONT.semi,
+    fontSize: u(13),
+  },
+  tlState: {
     color: C.text2,
     fontFamily: FONT.semi,
-    fontSize: u(11),
+    fontSize: u(11.5),
   },
-  dlErrAct: {
-    flexDirection: 'row',
-    gap: u(8),
-    marginTop: u(4),
-    flexWrap: 'wrap',
+  tlDetail: {
+    marginTop: u(2),
+    color: C.text3,
+    fontFamily: FONT.regular,
+    fontSize: u(11.5),
+    lineHeight: u(16),
   },
   miniBtn: {
     paddingHorizontal: u(10),
